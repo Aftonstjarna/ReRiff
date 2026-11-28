@@ -8,6 +8,7 @@
 - LB/RB switch tabs on the chart and Recent Tracks screens again.
 - Shuffle uses a no-repeat bag instead of an independent random roll.
 - Custom cars keep their own default paint names.
+- Buildings and foreign track segments that cross the current road are hidden.
 - Custom cars keep their names and menu text stays intact.
 
 ## Full release notes
@@ -20,6 +21,7 @@
 - Restore LB/RB in the SDL3 XInput proxy. They are the native previous/next-tab buttons on the chart and Recent Tracks screens; older launchers wrote `[controller] lb=none` and `rb=none`, which removed them from the virtual pad. The Controller tab now shows Previous tab and Next tab and migrates an old `none` value to the identity binding.
 - Use Strawberry's shuffle-all rule for the picker. The previous roll chose uniformly with replacement and only re-rolled when the immediate last path came up, which biased the result. The picker now keeps a shuffled bag of the current folder, consumes it without replacement, and refills it only after every other track has played; the current track is excluded from the new bag. The bag resets when the folder or the library snapshot changes.
 - Give each custom car its own paint pack name tokens. Customs packages commonly reuse the stock `alfpack10` token for the added paint; the old composer overwrote that one shared token with the last car's text, so Baby inherited PATTY's paint name even though the livery differed. The composer now rewrites each custom car's `packName` to `<source>_<car>` and registers the package's text through the native string alias, leaving the stock Common bank untouched.
+- Add a default-on occluder pass for generated tracks that loop back over themselves. Road chunks are split finer (512 vertices instead of 2000) and a chunk whose block progress is far from the player and whose bounds enter a 35 m corridor around the car is hidden; the chunk containing the player and the adjacent path stay visible. Walls, scenery and foreign-progress track blocks use the same progress/world test. Type 13 buildings inside a short forward corridor are hidden even when building retention is enabled. `[graphics] hide_occluders=false` disables the pass; the culling trace reports hidden buildings/foreign blocks/chunks as `occluders=...`.
 - Size the road capture buffer for the whole track and reuse it between races. The old 40000-vertex cap wrapped the road mesh on tracks longer than about 4400 blocks, so the end-of-track vertices overwrote the beginning and the road surface was missing until the car passed the wrapped range.
 - Regenerate the custom unlock manifest from the composed `unlocks_pc` tables instead of copying a package's per-mod manifest. Two car mods that ship different manifests no longer abort car slot preparation, and the manifest always matches the composed tables.
 - Read a car package's own `strings/tokens.dat` only to locate its source name token. The composed Common table stays in stock order, so native string indices and menu labels do not shift; per-package overrides still supply names such as the 1967 car's `Baby`.
