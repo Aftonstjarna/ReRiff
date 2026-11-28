@@ -6,6 +6,7 @@
 - Track surfaces load from the start on long tracks.
 - Retention tiers now scale props, ramps and buildings too.
 - LB/RB switch tabs on the chart and Recent Tracks screens again.
+- Shuffle uses a no-repeat bag instead of an independent random roll.
 - Custom cars keep their names and menu text stays intact.
 
 ## Full release notes
@@ -16,6 +17,7 @@
 - Type 13 buildings follow the visual-retention window when the slider is above 0. The base game hides a building two units behind the car; retaining it costs draw calls behind the track, so `[graphics] retain_buildings=false` restores the previous vanilla behaviour (the default is `auto`, which follows the slider). The trace logs `Buildings: mode=..., strips=..., blocks=..., visible=...` for A/B comparison.
 - Capture the whole road at every retention tier. The live road mesh is hidden when chunks exist, so the tier must control how much stays loaded, not how much road is generated; the old tier-scaled capture left the road missing after the captured range at low tiers.
 - Restore LB/RB in the SDL3 XInput proxy. They are the native previous/next-tab buttons on the chart and Recent Tracks screens; older launchers wrote `[controller] lb=none` and `rb=none`, which removed them from the virtual pad. The Controller tab now shows Previous tab and Next tab and migrates an old `none` value to the identity binding.
+- Use Strawberry's shuffle-all rule for the picker. The previous roll chose uniformly with replacement and only re-rolled when the immediate last path came up, which biased the result. The picker now keeps a shuffled bag of the current folder, consumes it without replacement, and refills it only after every other track has played; the current track is excluded from the new bag. The bag resets when the folder or the library snapshot changes.
 - Size the road capture buffer for the whole track and reuse it between races. The old 40000-vertex cap wrapped the road mesh on tracks longer than about 4400 blocks, so the end-of-track vertices overwrote the beginning and the road surface was missing until the car passed the wrapped range.
 - Regenerate the custom unlock manifest from the composed `unlocks_pc` tables instead of copying a package's per-mod manifest. Two car mods that ship different manifests no longer abort car slot preparation, and the manifest always matches the composed tables.
 - Read a car package's own `strings/tokens.dat` only to locate its source name token. The composed Common table stays in stock order, so native string indices and menu labels do not shift; per-package overrides still supply names such as the 1967 car's `Baby`.
