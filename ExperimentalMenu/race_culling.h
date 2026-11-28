@@ -187,7 +187,7 @@ static void race_culling_building_occluders(BYTE *strip){
         if(!visual||!readable(visual,132))continue;
         float progress=*((float *)(block+76));
         float *pos=(float *)((BYTE *)visual+76);
-        if(race_occluder_corridor(pos,-20.0f,300.0f,20.0f,25.0f)||race_occluder_foreign(strip,progress,pos))
+        if(race_occluder_corridor(pos,-20.0f,300.0f,30.0f,25.0f)||race_occluder_foreign(strip,progress,pos))
             race_culling_hide_visual(visual,TRUE);
     }
 }
@@ -302,6 +302,18 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
 }
 static void race_culling_road_chunks_apply(void){
     BOOL gate=race_hide_occluders&&race_occluder_pose_valid&&race_occluder_block>=0;
+    unsigned nearest=~0u;float nearest_distance=1e30f;BOOL current=FALSE;
+    if(gate)for(unsigned i=0;i<race_culling_road_chunk_count;i++){
+        RaceRoadChunk *chunk=&race_culling_road_chunks[i];
+        if(!chunk->strip)continue;
+        if(race_occluder_block>=chunk->start_block&&race_occluder_block<chunk->end_block)current=TRUE;
+        float distance=race_occluder_bbox_distance(chunk);
+        if(distance<nearest_distance){nearest_distance=distance;nearest=i;}
+    }
+    /* The block index is an average-distance mapping. If it does not land in
+     * any chunk, do not risk hiding the surface under the car; leave the road
+     * visible and let the building/block pass run. */
+    if(!current)gate=FALSE;
     for(unsigned i=0;i<race_culling_road_chunk_count;i++){
         RaceRoadChunk *chunk=&race_culling_road_chunks[i];
         if(!chunk->strip)continue;
@@ -309,7 +321,9 @@ static void race_culling_road_chunks_apply(void){
         if(gate){
             int gap=race_occluder_block<chunk->start_block?chunk->start_block-race_occluder_block:
                     race_occluder_block>=chunk->end_block?race_occluder_block-chunk->end_block:0;
-            if(gap>64&&race_occluder_bbox_distance(chunk)<35.0f)hide=TRUE;
+            float distance=race_occluder_bbox_distance(chunk);
+            BOOL protect=gap==0||i==nearest||distance<2.0f;
+            if(!protect&&gap>64&&distance<35.0f)hide=TRUE;
         }
         if(hide)race_occluder_chunks++;
         race_culling_force_custom(chunk->strip,hide?0:1);
@@ -1490,9 +1504,10 @@ static void race_culling_strips(BYTE *base){
             if(!readable(visual,132))continue;
             race_culling_strip_block_count++;
             float *visual_pos=(float *)((BYTE *)visual+76);
-            if((type==13&&race_occluder_corridor(visual_pos,-20.0f,300.0f,20.0f,25.0f))
+            BOOL building_visual=type==8||type==9||type==13;
+            if((building_visual&&race_occluder_corridor(visual_pos,-20.0f,300.0f,30.0f,25.0f))
                 ||race_occluder_foreign(strip,progress,visual_pos)){
-                race_culling_hide_visual(visual,type==13);
+                race_culling_hide_visual(visual,building_visual);
                 continue;
             }
             if(*((BYTE *)visual+20)==1){
