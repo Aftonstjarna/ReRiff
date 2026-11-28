@@ -11,15 +11,35 @@
 #include <ctype.h>
 #define STRING_ALIAS_MAX 32
 #define STRING_ALIAS_HANDLE 0x40000000
+#define STRING_TOKEN_ALIAS_MAX 256
+#define STRING_TOKEN_ALIAS_HANDLE 0x50000000
 typedef struct {char id[4];WCHAR name[256];int active;} StringAlias;
+typedef struct {char token[64];WCHAR name[256];int active;} StringTokenAlias;
 static StringAlias string_aliases[STRING_ALIAS_MAX];
 static int string_alias_count;
+static StringTokenAlias string_token_aliases[STRING_TOKEN_ALIAS_MAX];
+static int string_token_alias_count;
 typedef int (__thiscall *StringGetHandle)(void *,const char *);
 typedef const WCHAR *(__thiscall *StringLookup)(void *,int);
 static StringGetHandle string_get_original;
 static StringLookup string_lookup_original;
 
 __declspec(dllexport) void __cdecl ReRiffClearCarNames(void){string_alias_count=0;}
+__declspec(dllexport) void __cdecl ReRiffClearStringAliases(void){string_token_alias_count=0;}
+__declspec(dllexport) int __cdecl ReRiffRegisterStringAlias(const char *token,const WCHAR *name){
+    if(!token||!*token||strlen(token)>=sizeof(string_token_aliases[0].token)||!name||!*name)return 0;
+    int slot=-1;
+    for(int i=0;i<string_token_alias_count;i++)if(!_stricmp(string_token_aliases[i].token,token)){slot=i;break;}
+    if(slot<0){if(string_token_alias_count>=STRING_TOKEN_ALIAS_MAX)return 0;slot=string_token_alias_count++;}
+    strncpy(string_token_aliases[slot].token,token,sizeof(string_token_aliases[slot].token)-1);
+    string_token_aliases[slot].token[sizeof(string_token_aliases[slot].token)-1]=0;
+    wcsncpy(string_token_aliases[slot].name,name,255);
+    string_token_aliases[slot].name[255]=0;
+    string_token_aliases[slot].active=1;
+    char text[256],line[384];WideCharToMultiByte(CP_UTF8,0,string_token_aliases[slot].name,-1,text,sizeof(text),NULL,NULL);
+    snprintf(line,sizeof(line),"Custom string alias: %s=%s.",string_token_aliases[slot].token,text);log_line(line);
+    return 1;
+}
 __declspec(dllexport) int __cdecl ReRiffRegisterCarName(const char *id,const WCHAR *name){
     if(!id||!name||strlen(id)!=3||!*name)return 0;
     int slot=-1;
@@ -42,11 +62,16 @@ static BOOL string_alias_match(const char *name,const char *id){
 __attribute__((used,noinline)) static int __cdecl string_alias_get(void *self,const char *name){
     if(string_alias_count)for(int i=0;i<string_alias_count;i++)
         if(string_aliases[i].active&&string_alias_match(name,string_aliases[i].id))return STRING_ALIAS_HANDLE+i;
+    if(string_token_alias_count&&name)
+        for(int i=0;i<string_token_alias_count;i++)
+            if(string_token_aliases[i].active&&!_stricmp(name,string_token_aliases[i].token))return STRING_TOKEN_ALIAS_HANDLE+i;
     return string_get_original?string_get_original(self,name):-1;
 }
 __attribute__((used,noinline)) static const WCHAR *__cdecl string_alias_lookup(void *self,int handle){
     int i=handle-STRING_ALIAS_HANDLE;
     if(i>=0&&i<string_alias_count&&string_aliases[i].active)return string_aliases[i].name;
+    int t=handle-STRING_TOKEN_ALIAS_HANDLE;
+    if(t>=0&&t<string_token_alias_count&&string_token_aliases[t].active)return string_token_aliases[t].name;
     return string_lookup_original?string_lookup_original(self,handle):L"";
 }
 __attribute__((naked,noinline)) static void string_get_entry(void){
@@ -63,6 +88,6 @@ static BOOL install_string_alias(BYTE *base){
      * synthetic handle with no resolver. */
     if(!unicode_detour(base+0x25620,lookup_expected,sizeof(lookup_expected),string_lookup_entry,(void **)&string_lookup_original))return FALSE;
     if(!unicode_detour(base+0x25490,get_expected,sizeof(get_expected),string_get_entry,(void **)&string_get_original))return FALSE;
-    log_line("Custom car name aliases installed.");
+    log_line("Custom car and paint name aliases installed.");
     return TRUE;
 }

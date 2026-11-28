@@ -11,8 +11,14 @@ namespace ReRiff {
   sealed class SourceInfo {internal CarModComposer.Package Package;internal int Group;internal int Index;internal int Count;}
   [DllImport("ReRiff.Notify.dll",CallingConvention=CallingConvention.Cdecl,EntryPoint="ReRiffClearCarNames")]static extern void NativeClearCarNames();
   [DllImport("ReRiff.Notify.dll",CallingConvention=CallingConvention.Cdecl,EntryPoint="ReRiffRegisterCarName")]static extern int NativeRegisterCarName(IntPtr id,IntPtr name);
+  [DllImport("ReRiff.Notify.dll",CallingConvention=CallingConvention.Cdecl,EntryPoint="ReRiffClearStringAliases")]static extern void NativeClearStringAliases();
+  [DllImport("ReRiff.Notify.dll",CallingConvention=CallingConvention.Cdecl,EntryPoint="ReRiffRegisterStringAlias")]static extern int NativeRegisterStringAlias(IntPtr token,IntPtr name);
   static void RegisterCarNames(Dictionary<string,string> names){
    try{NativeClearCarNames();foreach(var entry in names){if(entry.Key.Length!=3)continue;byte[] id=Encoding.ASCII.GetBytes(entry.Key+"\0"),text=Encoding.Unicode.GetBytes(entry.Value+"\0");IntPtr pid=Marshal.AllocHGlobal(id.Length),ptext=Marshal.AllocHGlobal(text.Length);try{Marshal.Copy(id,0,pid,id.Length);Marshal.Copy(text,0,ptext,text.Length);NativeRegisterCarName(pid,ptext);}finally{Marshal.FreeHGlobal(pid);Marshal.FreeHGlobal(ptext);}}}
+   catch(EntryPointNotFoundException){}catch(DllNotFoundException){}catch(BadImageFormatException){}
+  }
+  static void RegisterStringAliases(Dictionary<string,string> aliases){
+   try{NativeClearStringAliases();foreach(var entry in aliases){if(entry.Key.Length<1||entry.Key.Length>=64)continue;byte[] token=Encoding.ASCII.GetBytes(entry.Key+"\0"),text=Encoding.Unicode.GetBytes(entry.Value+"\0");IntPtr ptoken=Marshal.AllocHGlobal(token.Length),ptext=Marshal.AllocHGlobal(text.Length);try{Marshal.Copy(token,0,ptoken,token.Length);Marshal.Copy(text,0,ptext,text.Length);NativeRegisterStringAlias(ptoken,ptext);}finally{Marshal.FreeHGlobal(ptoken);Marshal.FreeHGlobal(ptext);}}}
    catch(EntryPointNotFoundException){}catch(DllNotFoundException){}catch(BadImageFormatException){}
   }
   static void Need(bool b){if(!b)throw new IOException("Unsupported native localization bank");}
@@ -36,6 +42,7 @@ namespace ReRiff {
    int common=names.IndexOf("common");Need(common>=0);
    int addition=common;for(int i=0;i<names.Count;i++)if(i!=common&&counts[i]==0){addition=i;break;}
    var all=new List<Token>(old);
+   var paintTokens=new HashSet<string>(StringComparer.Ordinal);
    var sources=new Dictionary<string,SourceInfo>(StringComparer.Ordinal);var tables=new Dictionary<CarModComposer.Package,Table>();
    Func<CarModComposer.Package,Table> tokensFor=delegate(CarModComposer.Package package){Table value;if(tables.TryGetValue(package,out value))return value;byte[] data;if(package.Assets.TryGetValue("strings/tokens.dat",out data))value=Parse(data,false);tables[package]=value;return value;};
    Func<CarModComposer.Package,string,SourceInfo> find=delegate(CarModComposer.Package package,string name){
@@ -56,19 +63,22 @@ namespace ReRiff {
      var paint=NativeCarConfig.Find(NativeCarConfig.Read(data),"Paints");Need(paint!=null);
      var model=NativeCarConfig.Find(paint.Children,car.Source)??NativeCarConfig.Find(paint.Children,car.Base);Need(model!=null);
      for(int i=0;i<model.Children.Count;i++){
-      var label=NativeCarConfig.Find(model.Children[i].Children,"packName");if(label==null||label.Type!=0)continue;
+      var label=NativeCarConfig.Find(model.Children[i].Children,"packName");if(label==null||label.Type!=0||string.IsNullOrEmpty(label.Text))continue;
       string source=label.Text.ToLowerInvariant();
-      // Reuse the pack's existing stock token; unknown names stay unresolved
-      // instead of refusing the whole car cache.
-      if(old.Any(t=>t.Group==common&&t.Name==source)){var found=find(package,source);if(found!=null)sources[source]=found;}
+      /* Paints from different packages share stock tokens such as alfpack10;
+       * give each car its own token and source the package's text. */
+      string unique=CarModComposer.PaintToken(car.Native,source);
+      var found=find(package,source);if(found==null)continue;
+      sources[unique]=found;paintTokens.Add(unique);
+      if(!all.Any(t=>t.Name==unique))all.Add(new Token{Group=(byte)addition,Name=unique,Index=-1});
      }
     }
    }
-   all=all.OrderBy(t=>Bucket(t.Name)).ToList();var output=new Dictionary<string,byte[]>(StringComparer.Ordinal);var maxima=new uint[names.Count];var aliases=new Dictionary<string,string>(StringComparer.Ordinal);
+   all=all.OrderBy(t=>Bucket(t.Name)).ToList();var output=new Dictionary<string,byte[]>(StringComparer.Ordinal);var maxima=new uint[names.Count];var aliases=new Dictionary<string,string>(StringComparer.Ordinal);var paintAliases=new Dictionary<string,string>(StringComparer.Ordinal);
    foreach(string path in paths){if(!path.StartsWith("strings/",StringComparison.Ordinal)||!path.EndsWith(".str",StringComparison.Ordinal))continue;string[] parts=path.Split('/');if(parts.Length!=3)continue;int group=names.IndexOf(parts[1]);if(group<0)continue;var original=Strings(stock(path),counts[group]);var loaded=new Dictionary<string,List<string>>(StringComparer.Ordinal);
-    using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);foreach(var token in all.Where(t=>t.Group==group)){string text;SourceInfo source;if(sources.TryGetValue(token.Name,out source)){string sourcePath="strings/"+names[source.Group]+"/"+parts[2];string key=source.Package.Folder+"\n"+sourcePath+"\n"+source.Count;List<string> bank;if(!loaded.TryGetValue(key,out bank)){byte[] custom;bank=Strings(source.Package.Assets.TryGetValue(sourcePath,out custom)?custom:stock(sourcePath),source.Count);loaded.Add(key,bank);}text=bank[source.Index];}else{Need(token.Index>=0);text=original[token.Index];}if(parts[2]=="us.str"&&token.Name.StartsWith("car_",StringComparison.Ordinal)&&!old.Any(t=>t.Name==token.Name))aliases[token.Name.Substring(4)]=text;byte[] utf16=Encoding.Unicode.GetBytes(text);w.Write(utf16.Length/2);w.Write(utf16);}byte[] data=m.ToArray();output[path]=data;maxima[group]=Math.Max(maxima[group],(uint)data.Length-8);}
+    using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);foreach(var token in all.Where(t=>t.Group==group)){string text;SourceInfo source;if(sources.TryGetValue(token.Name,out source)){string sourcePath="strings/"+names[source.Group]+"/"+parts[2];string key=source.Package.Folder+"\n"+sourcePath+"\n"+source.Count;List<string> bank;if(!loaded.TryGetValue(key,out bank)){byte[] custom;bank=Strings(source.Package.Assets.TryGetValue(sourcePath,out custom)?custom:stock(sourcePath),source.Count);loaded.Add(key,bank);}text=bank[source.Index];}else{Need(token.Index>=0);text=original[token.Index];}if(parts[2]=="us.str"){if(token.Name.StartsWith("car_",StringComparison.Ordinal)&&!old.Any(t=>t.Name==token.Name))aliases[token.Name.Substring(4)]=text;else if(paintTokens.Contains(token.Name))paintAliases[token.Name]=text;}byte[] utf16=Encoding.Unicode.GetBytes(text);w.Write(utf16.Length/2);w.Write(utf16);}byte[] data=m.ToArray();output[path]=data;maxima[group]=Math.Max(maxima[group],(uint)data.Length-8);}
    }
-   using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);w.Write(names.Count);for(int i=0;i<names.Count;i++){byte[] name=Encoding.ASCII.GetBytes(i==0?"Common":i==1?"FrontEnd":i==2?"BackEnd":names[i]);w.Write(name.Length);w.Write(all.Count(t=>t.Group==i));w.Write(Math.Max(capacities[i],maxima[i]));w.Write(name);}for(int i=0;i<256;i++)w.Write(all.Where(t=>Bucket(t.Name)==i).Sum(t=>t.Name.Length+2));foreach(var t in all){w.Write(t.Group);w.Write(Encoding.ASCII.GetBytes(t.Name));w.Write((byte)0);}output["strings/tokens.dat"]=m.ToArray();}RegisterCarNames(aliases);return output;
+   using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);w.Write(names.Count);for(int i=0;i<names.Count;i++){byte[] name=Encoding.ASCII.GetBytes(i==0?"Common":i==1?"FrontEnd":i==2?"BackEnd":names[i]);w.Write(name.Length);w.Write(all.Count(t=>t.Group==i));w.Write(Math.Max(capacities[i],maxima[i]));w.Write(name);}for(int i=0;i<256;i++)w.Write(all.Where(t=>Bucket(t.Name)==i).Sum(t=>t.Name.Length+2));foreach(var t in all){w.Write(t.Group);w.Write(Encoding.ASCII.GetBytes(t.Name));w.Write((byte)0);}output["strings/tokens.dat"]=m.ToArray();}RegisterCarNames(aliases);RegisterStringAliases(paintAliases);return output;
   }
  }
 }
