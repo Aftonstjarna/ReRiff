@@ -1,3 +1,14 @@
+## 2026-11-30 - Let operators require admin credentials on loopback
+
+- Add `RERIFF_ADMIN_LOCAL_BYPASS` (default `1`). When set to `0`, requests from
+  the container's own loopback also need the admin password or token, so a
+  tunnel or a shared host cannot open `/admin` without credentials.
+- Pass the setting through `compose.yaml` and document it in
+  `docker/server.env.example`.
+- Tests: 21 server identity/LAN tests pass, including loopback bypass on/off,
+  the Basic challenge, wrong password and token success.
+- QA level: 2. The experimental container image needs a republish.
+
 ## 2026-11-30 - Add browser password authentication for the container admin
 
 - The container admin gate now accepts HTTP Basic credentials from
