@@ -47,6 +47,11 @@ class LocalServerLanTests(unittest.TestCase):
                                           lan_url='http://192.0.2.10:5144', trace_enabled=False)
             response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
             self.assertEqual(response.status_code, 403)
+        traced = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                         lan_url='http://192.0.2.10:5144', trace_enabled=True,
+                                         log_dir=self.stage/'trace-logs')
+        response = traced.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+        self.assertEqual(response.status_code, 403)
         with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': 'admin-token'}):
             app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
                                           lan_url='http://192.0.2.10:5144', trace_enabled=False)

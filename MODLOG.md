@@ -5,6 +5,15 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Keep trace logging from turning admin denials into 500s
+
+- `trace-server.py` now leaves the response untouched when an earlier
+  `before_request` aborts before the trace context exists. The admin gate's 403
+  no longer becomes a 500 during response finalization.
+- Tests: the traced non-loopback admin request returns 403; full server/LAN
+  suite passes (20 tests).
+- QA level: 1. Container smoke still needs a rebuilt image.
+
 ## 2026-11-30 - Require HTTPS for launcher downloads
 
 - Reject non-HTTPS update URLs before opening WinINet and set
