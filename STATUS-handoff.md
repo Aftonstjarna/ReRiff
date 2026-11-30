@@ -8,7 +8,8 @@ move changes.
 ## Identity
 
 - Branch: `codex/experimental-livery-merge` (`reriff/experimental-client`).
-- Head: `6a82d0e`, after `1.5.0-beta.8`. No new beta has been generated.
+- Client code head: `6a82d0e`, after `1.5.0-beta.8`. Workflow and tooling commits
+  follow on the same branch. No new beta has been generated.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
 - Installed native `ReRiff.Notify.dll`: `9b2c2277c134879ade848042ce73a65bd158b04a867a0349a17a92649b363814`.
