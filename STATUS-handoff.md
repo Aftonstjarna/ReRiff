@@ -12,7 +12,7 @@ move changes.
   follow on the same branch. No new beta has been generated.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
-- Installed native `ReRiff.Notify.dll`: `9b2c2277c134879ade848042ce73a65bd158b04a867a0349a17a92649b363814`.
+- Installed native `ReRiff.Notify.dll`: `7026827447e332662cc2311aa34f3d02704a6499f91d641eece7e4a090ec4d17` (track-crossing occluder test; previous `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
 - Installed managed `ReRiff.ClientConfig.dll`: `e3c3e4905730f9a569998f5117ca308e8333dffe3cffc84cd36cad17ca5f43ee`.
 - Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
@@ -24,9 +24,10 @@ move changes.
 
 Close the road-occluder regression before any new beta. The last playtest on
 "This Game [No Game No Life]" (Eddie Van Der Meer cover, 21,814 m, 5,403 blocks)
-reported `occluders=0/0/3`: three road chunks were hidden, the road surface under
-the car disappeared, and intersecting buildings stayed visible. The latest commit
-protects the player/nearest chunk; it has not been playtested.
+showed roadside elements flickering. The old pass hid every building in a 30 m
+forward corridor, so non-intersecting objects toggled as the car moved. The
+installed build now hides only geometry that crosses the current road
+centre line. It has not been playtested.
 
 ## Decisions
 
@@ -39,8 +40,10 @@ protects the player/nearest chunk; it has not been playtested.
 - Express retention windows in world units after the track capture is known.
   Scale the tier across props, nodes, ramps, buildings and road capture.
 - Keep occluders on by default (`[graphics] hide_occluders=true`) and always
-  protect the current and nearest road chunk. This is a progress/corridor
-  heuristic, not screen-space line of sight.
+  protect the current and nearest road chunk. Hide only geometry that crosses
+  the current road: road chunks contribute centre-line samples and a point is
+  culled only within half the road width plus its radius. This is a spatial
+  crossing test, not a broad forward corridor or screen-space line of sight.
 - Keep LB/RB identity-mapped and expose Previous tab / Next tab in the launcher.
   Migrate old `none` bindings.
 - Make `readable()` walk multiple committed regions so a valid range crossing a
@@ -56,7 +59,7 @@ protects the player/nearest chunk; it has not been playtested.
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
 | Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |
 | Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
-| Occluder pass | 2 | Corridor/foreign/current-chunk helpers pass in `test_prop_retention` | Last playtest showed a missing road surface and visible buildings |
+| Occluder pass | 2 | `test_prop_retention` track-crossing, hysteresis and foreign-progress checks pass; native client builds | Installed `7026827...`; playtest pending |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
@@ -81,22 +84,26 @@ visual or gameplay bug.
 
 ## Next move
 
-1. Rebuild, install and retest the same track. Run
-   `python scripts/inspect_game_state.py --json` (or `--check`) and capture
-   `occluders=<buildings>/<foreign blocks>/<chunks>`, `Culling strip type=...`
-   and `Track prewarm: manager=... chunks=...` from
+1. Retest the same track with the installed `7026827...` native client. Run
+   `python scripts/inspect_game_state.py --json` (or `--check`) and check
+   `track_points`, `occluders=<buildings>/<foreign blocks>/<chunks>`,
+   `Culling strip type=...` and `Track prewarm: manager=... chunks=...` from
    `logs/ReRiff-game.log`.
-2. If buildings remain, identify their strip type and position. Type 11/12 and
-   props are not currently covered by the building pass.
-3. If chunks still disappear, set `[graphics] hide_occluders=false` for an A/B
-   run and check whether the player block lands in a chunk.
+2. If roadside objects still flicker, they are being changed by the game, not
+   this pass; compare with `[graphics] hide_occluders=false`.
+3. If a real blocker remains, log its strip type and position. Increase the
+   building/block radius or the vertical band only for that class; do not restore
+   the 30 m corridor.
 4. After the visual bug closes, add the in-game state dump (phase 1) so the next
    regression has a live assertion instead of a post-run log parse.
 
 ## Risks and limits
 
-- The occluder pass is a heuristic. It can hide a visible road section on a
-  switchback and cannot cover props or types it does not classify.
+- The occluder pass hides on-road crossings, not every screen-space blocker. A
+  building beside the road that hides part of the view is left visible by
+  design, because treating proximity as occlusion caused the flicker.
+- The road half-width is assumed to be 6 m. A wide overhang based outside that
+  band is not hidden; adjust the radius per class only after a playtest.
 - The road-chunk splitter assumes the captured mesh covers the whole track. A
   short preview track must not leave its chunks in place for a full race.
 - Paint aliases live in the native string manager; the managed composer only

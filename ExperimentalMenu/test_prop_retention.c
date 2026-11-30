@@ -92,20 +92,25 @@ int main(void){
     CHECK(*barricade==-512.0&&*ramp==-512.0);
     CHECK(race_culling_widen_behind(base,300.0));
     CHECK(*barricade==-300.0&&*ramp==-300.0);
-    /* Occluder corridor and foreign-progress helpers. */
+    /* Occluder track-crossing helpers. A point on the current road is hidden;
+     * a parallel or elevated point is not. */
     BYTE strip_hdr[424]={0};
     race_hide_occluders=TRUE;race_occluder_pose_valid=TRUE;
     race_occluder_pos[0]=race_occluder_pos[1]=race_occluder_pos[2]=0;
     race_occluder_fwd[0]=0;race_occluder_fwd[1]=0;race_occluder_fwd[2]=1;
     *((int *)(strip_hdr+56))=100;
-    float near_road[3]={0,0,100},side[3]={50,0,100},high[3]={0,40,100},behind[3]={0,0,-100},foreign[3]={0,0,20};
-    CHECK(race_occluder_corridor(near_road,-20.0f,300.0f,20.0f,25.0f));
-    CHECK(!race_occluder_corridor(side,-20.0f,300.0f,20.0f,25.0f));
-    CHECK(!race_occluder_corridor(high,-20.0f,300.0f,20.0f,25.0f));
-    CHECK(!race_occluder_corridor(behind,-20.0f,300.0f,20.0f,25.0f));
-    CHECK(race_occluder_foreign(strip_hdr,200.0f,foreign));
-    CHECK(!race_occluder_foreign(strip_hdr,120.0f,foreign));
-    CHECK(race_occluder_near(foreign,35.0f));
+    race_occluder_track_count=4;
+    float track[4][3]={{0,0,20},{0,0,60},{0,0,120},{0,0,240}};
+    memcpy(race_occluder_track,track,sizeof(track));
+    float near_road[3]={0,0,80},side[3]={20,0,80},high[3]={0,20,80},edge[3]={9,0,80},outside[3]={11,0,80};
+    CHECK(race_occluder_track_hit(near_road,4.0f,0.0f,12.0f));
+    CHECK(!race_occluder_track_hit(side,4.0f,0.0f,12.0f));
+    CHECK(!race_occluder_track_hit(high,4.0f,0.0f,12.0f));
+    CHECK(race_occluder_track_hit(edge,4.0f,0.0f,12.0f));
+    CHECK(!race_occluder_track_hit(outside,4.0f,0.0f,12.0f));
+    CHECK(race_occluder_track_hit(outside,4.0f,4.0f,12.0f));
+    CHECK(race_occluder_foreign(strip_hdr,200.0f));
+    CHECK(!race_occluder_foreign(strip_hdr,120.0f));
     puts("PASS: broken props clear and the release window follows retention");
     return 0;
 }

@@ -61,7 +61,12 @@ typedef void (__cdecl *RaceCullingOperatorDelete)(void *);
  * 131072 vertices covers ~14500 blocks; the pre-race window is reused. */
 #define RACE_CAPTURE_VERTEX_CAP 131072u
 #define RACE_ROAD_CHUNK_MAX 256
-typedef struct {BYTE *strip;int start_block,end_block;float lo[3],hi[3];} RaceRoadChunk;
+#define RACE_ROAD_CHUNK_SAMPLES 8
+/* Road samples used by the occluder test. The road is about 12 m wide, so a
+ * point within this half-width (plus the object's radius) is on the track. */
+#define RACE_TRACK_HALF_WIDTH 6.0f
+#define RACE_TRACK_POINT_MAX 96
+typedef struct {BYTE *strip;int start_block,end_block;float lo[3],hi[3];float samples[RACE_ROAD_CHUNK_SAMPLES][3];unsigned sample_count;} RaceRoadChunk;
 static RaceCullingStripCtor race_culling_strip_ctor;
 static RaceCullingSetCollision race_culling_set_collision;
 static RaceCullingOperatorNew race_culling_operator_new;
@@ -77,6 +82,8 @@ static BOOL race_occluder_pose_valid;
 static float race_occluder_pos[3],race_occluder_fwd[3];
 static int race_occluder_block;
 static unsigned race_occluder_buildings,race_occluder_blocks,race_occluder_chunks;
+static float race_occluder_track[RACE_TRACK_POINT_MAX][3];
+static unsigned race_occluder_track_count;
 static BOOL race_culling_player_pose(BYTE *base,float *pos,float *fwd);
 static float race_culling_player_distance(BYTE *base);
 /* Side type-6 strips reuse the original sign tick at a shifted pace time.
@@ -129,33 +136,68 @@ static void race_culling_force_custom(BYTE *strip,BOOL visible){
         }
     }
 }
-/* A point is near the camera/car corridor when it is within radius of the
- * car, or inside a narrow forward box. Buildings use the corridor; foreign
- * progress uses the radius. */
-static BOOL race_occluder_near(const float *pos,float radius){
-    if(!race_hide_occluders||!race_occluder_pose_valid||!pos)return FALSE;
-    float dx=pos[0]-race_occluder_pos[0],dy=pos[1]-race_occluder_pos[1],dz=pos[2]-race_occluder_pos[2];
-    return dx*dx+dy*dy+dz*dz<=radius*radius;
+/* A point is on the road when its horizontal distance to a sample of the
+ * current track is within half the road width plus the object radius. The
+ * samples come from the captured road mesh, so a parallel section or a
+ * roadside building does not match; only geometry that crosses the road does.
+ * `pad` is a hysteresis margin for objects that are already hidden. */
+static BOOL race_occluder_track_hit(const float *pos,float radius,float pad,float vertical){
+    if(!race_hide_occluders||!race_occluder_pose_valid||!pos||!race_occluder_track_count)return FALSE;
+    float limit=RACE_TRACK_HALF_WIDTH+radius+pad;
+    float limit2=limit*limit;
+    for(unsigned i=0;i<race_occluder_track_count;i++){
+        float ax=race_occluder_track[i][0],ay=race_occluder_track[i][1],az=race_occluder_track[i][2];
+        float bx=ax,by=ay,bz=az;
+        if(i+1<race_occluder_track_count){
+            bx=race_occluder_track[i+1][0];by=race_occluder_track[i+1][1];bz=race_occluder_track[i+1][2];
+        }
+        float dx=bx-ax,dz=bz-az,len2=dx*dx+dz*dz,t=0.0f;
+        if(len2>0.0001f){
+            t=((pos[0]-ax)*dx+(pos[2]-az)*dz)/len2;
+            if(t<0.0f)t=0.0f;else if(t>1.0f)t=1.0f;
+        }
+        float qx=ax+dx*t,qy=ay+(by-ay)*t,qz=az+dz*t;
+        float ox=pos[0]-qx,oy=pos[1]-qy,oz=pos[2]-qz;
+        if(oy>vertical||oy<-vertical)continue;
+        if(ox*ox+oz*oz<=limit2)return TRUE;
+    }
+    return FALSE;
 }
-static BOOL race_occluder_corridor(const float *pos,float behind,float ahead,float lateral,float vertical){
-    if(!race_hide_occluders||!race_occluder_pose_valid||!pos)return FALSE;
-    float dx=pos[0]-race_occluder_pos[0],dy=pos[1]-race_occluder_pos[1],dz=pos[2]-race_occluder_pos[2];
-    float along=dx*race_occluder_fwd[0]+dy*race_occluder_fwd[1]+dz*race_occluder_fwd[2];
-    if(along<behind||along>ahead)return FALSE;
-    float lx=dx-along*race_occluder_fwd[0],ly=dy-along*race_occluder_fwd[1],lz=dz-along*race_occluder_fwd[2];
-    if(lx*lx+ly*ly+lz*lz>lateral*lateral)return FALSE;
-    if(vertical>0.0f&&(dy>vertical||dy<-vertical))return FALSE;
-    return TRUE;
-}
-static BOOL race_occluder_foreign(BYTE *strip,float progress,const float *pos){
-    if(!race_hide_occluders||!race_occluder_pose_valid||!strip||!pos)return FALSE;
+static BOOL race_occluder_foreign(BYTE *strip,float progress){
+    if(!race_hide_occluders||!race_occluder_pose_valid||!strip)return FALSE;
     int cursor=*((int *)(strip+56)),cursor_b=*((int *)(strip+60));
     if(cursor_b>0&&cursor_b<cursor)cursor=cursor_b;
     if(cursor<=0)return FALSE;
     float delta=progress-(float)cursor;
     if(delta<0.0f)delta=-delta;
-    if(delta<=64.0f)return FALSE;
-    return race_occluder_near(pos,35.0f);
+    return delta>64.0f;
+}
+/* Collect the current road's centre line from the captured chunks. Only the
+ * player's block window is used, so a foreign loop is not included as "the
+ * road" and cannot keep itself visible. */
+static void race_occluder_build_track(void){
+    race_occluder_track_count=0;
+    if(!race_hide_occluders||!race_occluder_pose_valid)return;
+    if(race_occluder_block>=0){
+        int min=race_occluder_block-4,max=race_occluder_block+80;
+        for(unsigned i=0;i<race_culling_road_chunk_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;i++){
+            RaceRoadChunk *chunk=&race_culling_road_chunks[i];
+            if(!chunk->strip||!chunk->sample_count)continue;
+            if(chunk->end_block<min||chunk->start_block>max)continue;
+            for(unsigned s=0;s<chunk->sample_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;s++){
+                memcpy(race_occluder_track[race_occluder_track_count++],chunk->samples[s],sizeof(float)*3);
+            }
+        }
+    }
+    if(!race_occluder_track_count){
+        static const float ahead[]={20.0f,50.0f,100.0f,200.0f};
+        for(unsigned i=0;i<4;i++){
+            race_occluder_track[i][0]=race_occluder_pos[0]+race_occluder_fwd[0]*ahead[i];
+            race_occluder_track[i][1]=race_occluder_pos[1]+race_occluder_fwd[1]*ahead[i];
+            race_occluder_track[i][2]=race_occluder_pos[2]+race_occluder_fwd[2]*ahead[i];
+        }
+        race_occluder_track_count=4;
+    }
 }
 static float race_occluder_bbox_distance(const RaceRoadChunk *chunk){
     float sum=0.0f;
@@ -185,9 +227,9 @@ static void race_culling_building_occluders(BYTE *strip){
         if(index<0||index>=10000)continue;
         void *visual=*((void **)((BYTE *)visuals+index*4));
         if(!visual||!readable(visual,132))continue;
-        float progress=*((float *)(block+76));
         float *pos=(float *)((BYTE *)visual+76);
-        if(race_occluder_corridor(pos,-20.0f,300.0f,30.0f,25.0f)||race_occluder_foreign(strip,progress,pos))
+        float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
+        if(race_occluder_track_hit(pos,4.0f,pad,18.0f))
             race_culling_hide_visual(visual,TRUE);
     }
 }
@@ -293,6 +335,23 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
             float *v=(float *)(vbuf+(size_t)vi*40);
             for(int k=0;k<3;k++){if(v[k]<chunk->lo[k])chunk->lo[k]=v[k];if(v[k]>chunk->hi[k])chunk->hi[k]=v[k];}
         }
+        /* Keep a few centre-line samples per chunk. The chunk AABB is too
+         * coarse to tell a crossing from a parallel track; these samples are
+         * used by the occluder test. */
+        unsigned groups=vcount<RACE_ROAD_CHUNK_SAMPLES?vcount:RACE_ROAD_CHUNK_SAMPLES;
+        chunk->sample_count=groups;
+        for(unsigned g=0;g<groups;g++){
+            unsigned a=(unsigned)((size_t)g*vcount/groups),b=(unsigned)((size_t)(g+1)*vcount/groups);
+            float sum[3]={0.0f,0.0f,0.0f};
+            for(unsigned vi=a;vi<b;vi++){
+                float *v=(float *)(vbuf+(size_t)vi*40);
+                sum[0]+=v[0];sum[1]+=v[1];sum[2]+=v[2];
+            }
+            unsigned n=b>a?b-a:1;
+            chunk->samples[g][0]=sum[0]/(float)n;
+            chunk->samples[g][1]=sum[1]/(float)n;
+            chunk->samples[g][2]=sum[2]/(float)n;
+        }
         char detail[200];snprintf(detail,sizeof(detail),"Road chunk %u exact verts=%u..%u tris=%u cursor=%d.",
             race_culling_road_chunk_count,ext_start,ext_end,nt*2,extra?*((int *)(extra+56)):0);log_line(detail);
         race_culling_road_chunk_count++;added++;
@@ -322,8 +381,16 @@ static void race_culling_road_chunks_apply(void){
             int gap=race_occluder_block<chunk->start_block?chunk->start_block-race_occluder_block:
                     race_occluder_block>=chunk->end_block?race_occluder_block-chunk->end_block:0;
             float distance=race_occluder_bbox_distance(chunk);
+            BOOL crosses=FALSE;
+            if(gap>64&&distance<120.0f&&chunk->sample_count){
+                BYTE *custom=readable(chunk->strip+256,4)?*(BYTE **)(chunk->strip+256):NULL;
+                float pad=custom&&readable(custom,180)&&*((BYTE *)custom+20)==0?3.0f:0.0f;
+                for(unsigned s=0;s<chunk->sample_count;s++){
+                    if(race_occluder_track_hit(chunk->samples[s],0.5f,pad,30.0f)){crosses=TRUE;break;}
+                }
+            }
             BOOL protect=gap==0||i==nearest||distance<2.0f;
-            if(!protect&&gap>64&&distance<35.0f)hide=TRUE;
+            if(!protect&&crosses)hide=TRUE;
         }
         if(hide)race_occluder_chunks++;
         race_culling_force_custom(chunk->strip,hide?0:1);
@@ -1505,8 +1572,15 @@ static void race_culling_strips(BYTE *base){
             race_culling_strip_block_count++;
             float *visual_pos=(float *)((BYTE *)visual+76);
             BOOL building_visual=type==8||type==9||type==13;
-            if((building_visual&&race_occluder_corridor(visual_pos,-20.0f,300.0f,30.0f,25.0f))
-                ||race_occluder_foreign(strip,progress,visual_pos)){
+            BOOL hide=FALSE;
+            if(building_visual){
+                float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
+                hide=race_occluder_track_hit(visual_pos,4.0f,pad,18.0f);
+            }else if(race_occluder_foreign(strip,progress)){
+                float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
+                hide=race_occluder_track_hit(visual_pos,2.5f,pad,18.0f);
+            }
+            if(hide){
                 race_culling_hide_visual(visual,building_visual);
                 continue;
             }
@@ -1574,6 +1648,7 @@ static void race_culling_frame(void){
             if(race_culling_block_distance>0.01f)race_occluder_block=(int)(distance/race_culling_block_distance+0.5f);
         }
     }
+    race_occluder_build_track();
     race_culling_apply(manager,paused);
     race_culling_strips(base);
     race_culling_sign_tick(base);
@@ -1587,6 +1662,6 @@ static void race_culling_frame(void){
     race_culling_counts(base);
     if((race_culling_frames%120)!=0)return;
     char line[560];
-    snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks);
+    snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u track_points=%u",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks,race_occluder_track_count);
     log_line(line);
 }

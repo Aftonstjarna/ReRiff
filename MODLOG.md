@@ -5,6 +5,24 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Cull only geometry that crosses the current road
+
+- Replace the 30 m forward corridor with a track-crossing test. Each road chunk
+  now keeps eight centre-line samples; an object is hidden only within half the
+  road width plus its radius, with a hysteresis margin for already-hidden
+  visuals.
+- Track chunks hide only when one of their own samples crosses the current road,
+  within 120 m. The current/nearest/close-chunk protection is unchanged.
+- The trace adds `track_points=<n>` beside `occluders=...`.
+- Checks: `test_prop_retention` (track crossing, side/elevated misses,
+  hysteresis, foreign progress) and `test_retention_trim` pass under Wine;
+  `--component client` builds. Installed `ReRiff.Notify.dll`
+  `7026827447e332662cc2311aa34f3d02704a6499f91d641eece7e4a090ec4d17`; previous
+  `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`.
+- QA level: 2. Playtest pending.
+- Open: roadside buildings are intentionally not hidden; a real blocker outside
+  the road-width band will need a per-class radius increase.
+
 ## 2026-11-30 - Add a read-only game-state log inspector
 
 - Add `scripts/inspect_game_state.py`: parse the latest track prewarm, retention,
