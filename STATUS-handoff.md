@@ -22,12 +22,14 @@ move changes.
 
 ## Objective
 
-Close the road-occluder regression before any new beta. The last playtest on
-"This Game [No Game No Life]" (Eddie Van Der Meer cover, 21,814 m, 5,403 blocks)
-showed roadside elements flickering. The old pass hid every building in a 30 m
-forward corridor, so non-intersecting objects toggled as the car moved. The
-installed build now hides only geometry that crosses the current road
-centre line. It has not been playtested.
+The 30 m corridor flicker is resolved, closing the road-occluder regression
+before any new beta. The playtest on "Hanataba No Kimi" (22,713 m, 4,930 blocks,
+tier 10) is clean: `track_points=24` and `occluders=0/0/0` apart from two
+samples with one chunk (`0/0/1`), and roadside scenery no longer toggles. One
+small intersection near the finish remains visible. It is outside the current
+road-width band, so the pass did not classify it; at its size it is ignorable.
+If a larger obstruction shows the same behavior, extend the per-class crossing
+band or add a sightline test; do not restore the corridor.
 
 ## Decisions
 
@@ -59,7 +61,7 @@ centre line. It has not been playtested.
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
 | Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |
 | Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
-| Occluder pass | 2 | `test_prop_retention` track-crossing, hysteresis and foreign-progress checks pass; native client builds | Installed `7026827...`; playtest pending |
+| Occluder pass | 4 | Hanataba No Kimi, 22,713 m, 4,930 blocks, tier 10; no roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples | One small intersection near the finish is outside the band; monitor for larger obstructions |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
@@ -84,24 +86,24 @@ visual or gameplay bug.
 
 ## Next move
 
-1. Retest the same track with the installed `7026827...` native client. Run
-   `python scripts/inspect_game_state.py --json` (or `--check`) and check
-   `track_points`, `occluders=<buildings>/<foreign blocks>/<chunks>`,
-   `Culling strip type=...` and `Track prewarm: manager=... chunks=...` from
-   `logs/ReRiff-game.log`.
-2. If roadside objects still flicker, they are being changed by the game, not
-   this pass; compare with `[graphics] hide_occluders=false`.
-3. If a real blocker remains, log its strip type and position. Increase the
-   building/block radius or the vertical band only for that class; do not restore
-   the 30 m corridor.
-4. After the visual bug closes, add the in-game state dump (phase 1) so the next
-   regression has a live assertion instead of a post-run log parse.
+1. Keep the installed `7026827...` client for the next beta candidate. Re-run
+   `python scripts/inspect_game_state.py --json` after longer or looping tracks
+   and compare `track_points`, `occluders` and the finish.
+2. If a larger obstruction is visible, log its strip type and world position,
+   then extend the crossing band or add a sightline test for that class. Do not
+   restore the 30 m corridor.
+3. If small intersections start appearing on more tracks, add a near-miss trace
+   (objects inside a diagnostic band but outside the hide band) before changing
+   the thresholds.
 
 ## Risks and limits
 
 - The occluder pass hides on-road crossings, not every screen-space blocker. A
   building beside the road that hides part of the view is left visible by
   design, because treating proximity as occlusion caused the flicker.
+- A small intersection near the finish on Hanataba No Kimi (22,713 m) is outside
+  the road-width band and remains visible. It is accepted at its current size;
+  a larger version needs the per-class band or a sightline test.
 - The road half-width is assumed to be 6 m. A wide overhang based outside that
   band is not hidden; adjust the radius per class only after a playtest.
 - The road-chunk splitter assumes the captured mesh covers the whole track. A

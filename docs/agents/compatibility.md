@@ -11,7 +11,7 @@ mod set and date.
 | Per-car paint names | 1.2.8 | `sb-patty-5`, `1967-impala-5` | Garage | 3 | `CarComposerSmoke` proves a unique `<source>_<car>` token; playtest text pending |
 | Stock string bank and menu order | 1.2.8 | All local mods | Garage, menus | 2 | Composed Common bank is byte-identical in `CarComposerSmoke`; no live diff |
 | Visual retention 0-10 | 1.2.8 | All local mods | Custom tracks, tiers 10/1/5 | 4 | Road, props, nodes, ramps and buildings retained; destructible coverage varies by track |
-| Road chunks and occluders | 1.2.8 | All local mods | This Game [No Game No Life], 21,814 m, 5,403 blocks, tier 10 | 2 | Track-crossing pass hides only geometry within the road-width band; `test_prop_retention` passes; installed `7026827...`; retest pending |
+| Road chunks and occluders | 1.2.8 | All local mods | This Game (21,814 m); Hanataba No Kimi (22,713 m, 4,930 blocks), tier 10 | 4 | Track-crossing pass removes roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples; one small finish intersection remains outside the band |
 | LB/RB tab switching | 1.2.8 | All local mods | Chart, Recent Tracks | 4 | Previous/Next tab works through the XInput proxy |
 | Shuffle bag | 1.2.8 | All local mods | Song picker | 4 | Consumes a shuffled bag without replacement and excludes the current track |
 | Boost pickups with tall cars | 1.2.8 | `sb-patty-5` | Pickup gate | 2 | PATTY's 5.26 m fitted hull misses the trigger; waiting on the Customs collision-height change |

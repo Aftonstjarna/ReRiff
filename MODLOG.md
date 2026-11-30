@@ -19,9 +19,12 @@ User-facing release text stays in `RELEASE-NOTES.md`; live state is in
   `--component client` builds. Installed `ReRiff.Notify.dll`
   `7026827447e332662cc2311aa34f3d02704a6499f91d641eece7e4a090ec4d17`; previous
   `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`.
-- QA level: 2. Playtest pending.
-- Open: roadside buildings are intentionally not hidden; a real blocker outside
-  the road-width band will need a per-class radius increase.
+- QA level: 4. Playtest on Hanataba No Kimi (22,713 m, 4,930 blocks, tier 10):
+  no roadside flicker; `track_points=24` and `occluders=0/0/0` apart from two
+  samples with one chunk (`0/0/1`).
+- Open: one small intersection near the finish remains visible; it is outside
+  the road-width band. If a larger obstruction appears, extend the per-class
+  band or add a sightline test; do not restore the corridor.
 
 ## 2026-11-30 - Add a read-only game-state log inspector
 
