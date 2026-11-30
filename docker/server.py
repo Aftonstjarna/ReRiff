@@ -50,10 +50,14 @@ def create_app(data_dir=None, public_url=None, lan_url=None, log_dir=None, trace
         except TypeError:
             return False
 
+    def local_admin_bypass():
+        value = os.environ.get('RERIFF_ADMIN_LOCAL_BYPASS', '1').strip().lower()
+        return value not in ('0', 'false', 'no', 'off')
+
     def require_admin():
         if request.path != '/admin' and not request.path.startswith('/admin/'):
             return
-        if request.remote_addr in ('127.0.0.1', '::1'):
+        if local_admin_bypass() and request.remote_addr in ('127.0.0.1', '::1'):
             return
         expected_token = os.environ.get('RERIFF_ADMIN_TOKEN', '')
         supplied_token = request.headers.get('X-ReRiff-Admin-Token', '')
