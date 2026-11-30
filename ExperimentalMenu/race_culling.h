@@ -188,6 +188,27 @@ static void race_occluder_build_track(void){
                 memcpy(race_occluder_track[race_occluder_track_count++],chunk->samples[s],sizeof(float)*3);
             }
         }
+        /* The distance estimate can overshoot the last block at the finish, so
+         * the window can miss every chunk. Fall back to the nearest chunks by
+         * block distance, not a straight line: the final road may still curve. */
+        if(!race_occluder_track_count){
+            unsigned best=0;int best_gap=0x7fffffff;
+            for(unsigned i=0;i<race_culling_road_chunk_count;i++){
+                RaceRoadChunk *chunk=&race_culling_road_chunks[i];
+                if(!chunk->strip||!chunk->sample_count)continue;
+                int gap=race_occluder_block<chunk->start_block?chunk->start_block-race_occluder_block:
+                        race_occluder_block>=chunk->end_block?race_occluder_block-chunk->end_block:0;
+                if(gap<best_gap){best_gap=gap;best=i;}
+            }
+            unsigned from=best>0?best-1:0,to=best+1<race_culling_road_chunk_count?best+1:best;
+            for(unsigned i=from;i<=to&&race_occluder_track_count<RACE_TRACK_POINT_MAX;i++){
+                RaceRoadChunk *chunk=&race_culling_road_chunks[i];
+                if(!chunk->strip||!chunk->sample_count)continue;
+                for(unsigned s=0;s<chunk->sample_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;s++){
+                    memcpy(race_occluder_track[race_occluder_track_count++],chunk->samples[s],sizeof(float)*3);
+                }
+            }
+        }
     }
     if(!race_occluder_track_count){
         static const float ahead[]={20.0f,50.0f,100.0f,200.0f};
@@ -1662,6 +1683,6 @@ static void race_culling_frame(void){
     race_culling_counts(base);
     if((race_culling_frames%120)!=0)return;
     char line[560];
-    snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u track_points=%u",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks,race_occluder_track_count);
+    snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u track_points=%u occluder_block=%d",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks,race_occluder_track_count,race_occluder_block);
     log_line(line);
 }

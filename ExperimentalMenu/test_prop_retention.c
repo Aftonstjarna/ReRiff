@@ -111,6 +111,26 @@ int main(void){
     CHECK(race_occluder_track_hit(outside,4.0f,4.0f,12.0f));
     CHECK(race_occluder_foreign(strip_hdr,200.0f));
     CHECK(!race_occluder_foreign(strip_hdr,120.0f));
+
+    /* At the finish the distance estimate can overshoot the last chunk. Use the
+     * nearest chunks, not the four-point straight-line fallback. */
+    ZeroMemory(&race_culling_road_chunks[0],sizeof(RaceRoadChunk)*2);
+    race_culling_road_chunk_count=2;
+    race_culling_road_chunks[0].strip=(BYTE *)1;
+    race_culling_road_chunks[0].start_block=0;
+    race_culling_road_chunks[0].end_block=100;
+    race_culling_road_chunks[0].sample_count=1;
+    race_culling_road_chunks[0].samples[0][0]=0;race_culling_road_chunks[0].samples[0][1]=0;race_culling_road_chunks[0].samples[0][2]=10;
+    race_culling_road_chunks[1].strip=(BYTE *)1;
+    race_culling_road_chunks[1].start_block=100;
+    race_culling_road_chunks[1].end_block=200;
+    race_culling_road_chunks[1].sample_count=1;
+    race_culling_road_chunks[1].samples[0][0]=0;race_culling_road_chunks[1].samples[0][1]=0;race_culling_road_chunks[1].samples[0][2]=20;
+    race_occluder_block=5000;
+    race_occluder_build_track();
+    CHECK(race_occluder_track_count==2);
+    CHECK(race_occluder_track[0][2]==10.0f);
+    CHECK(race_occluder_track[1][2]==20.0f);
     puts("PASS: broken props clear and the release window follows retention");
     return 0;
 }

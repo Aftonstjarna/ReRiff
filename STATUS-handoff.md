@@ -12,7 +12,7 @@ move changes.
   beta has been generated.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
-- Installed native `ReRiff.Notify.dll`: `7026827447e332662cc2311aa34f3d02704a6499f91d641eece7e4a090ec4d17` (track-crossing occluder test; previous `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
+- Installed native `ReRiff.Notify.dll`: `88ef463108ec8b8b3de096482e9343682611301a3e3272e26a8de4003672b08b` (nearest-chunk finish fix; previous `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
 - Installed managed `ReRiff.ClientConfig.dll`: `e3c3e4905730f9a569998f5117ca308e8333dffe3cffc84cd36cad17ca5f43ee`.
 - Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
@@ -22,14 +22,17 @@ move changes.
 
 ## Objective
 
-The 30 m corridor flicker is resolved, closing the road-occluder regression
-before any new beta. The playtest on "Hanataba No Kimi" (22,713 m, 4,930 blocks,
-tier 10) is clean: `track_points=24` and `occluders=0/0/0` apart from two
-samples with one chunk (`0/0/1`), and roadside scenery no longer toggles. One
-small intersection near the finish remains visible. It is outside the current
-road-width band, so the pass did not classify it; at its size it is ignorable.
-If a larger obstruction shows the same behavior, extend the per-class crossing
-band or add a sightline test; do not restore the corridor.
+The 30 m corridor flicker is resolved: the Hanataba No Kimi playtest had no
+roadside toggling, with `track_points=24` and `occluders=0/0/0` apart from two
+samples with one chunk (`0/0/1`).
+
+A medium obstruction was then reported on "Gackt - Vanilla". The latest log also
+shows a finish weakness: `track_points` fell from 24 to 8 to 4 near the end
+because the block estimate overshoots the last road chunk, so the pass fell back
+to a four-point straight line and stopped testing the final curve. The installed
+build now falls back to the nearest chunks by block distance instead. It needs a
+playtest on the reported track; the earlier small finish intersection remains
+noted but is outside the crossing band.
 
 ## Decisions
 
@@ -57,11 +60,12 @@ band or add a sightline test; do not restore the corridor.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Native and managed builds | 2 | `6a82d0e` client-checks and native tests green; `test_progression_view` passes under Wine | Re-run after the next native change |
+| Native and managed builds | 2 | Native client `88ef463...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
 | Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |
 | Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
 | Occluder pass | 4 | Hanataba No Kimi, 22,713 m, 4,930 blocks, tier 10; no roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples | One small intersection near the finish is outside the band; monitor for larger obstructions |
+| Occluder at track finish | 2 | Latest log drops `track_points` 24 -> 8 -> 4 at the end; nearest-chunk fallback and `occluder_block` trace installed `88ef463...` | Medium obstruction reported on Gackt - Vanilla; retest pending |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
@@ -86,11 +90,11 @@ visual or gameplay bug.
 
 ## Next move
 
-1. Keep the installed `7026827...` client for the next beta candidate. Re-run
-   `python scripts/inspect_game_state.py --json` after longer or looping tracks
-   and compare `track_points`, `occluders` and the finish.
-2. If a larger obstruction is visible, log its strip type and world position,
-   then extend the crossing band or add a sightline test for that class. Do not
+1. Retest "Gackt - Vanilla" with the installed `88ef463...` client. At the
+   finish, `track_points` should stay above 4 and `occluder_block` should be near
+   the track's last block, not past it. Compare `occluders` and the finish.
+2. If the medium obstruction remains, log its strip type and world position.
+   Extend the crossing band or add a sightline test for that class; do not
    restore the 30 m corridor.
 3. If small intersections start appearing on more tracks, add a near-miss trace
    (objects inside a diagnostic band but outside the hide band) before changing
@@ -102,8 +106,12 @@ visual or gameplay bug.
   building beside the road that hides part of the view is left visible by
   design, because treating proximity as occlusion caused the flicker.
 - A small intersection near the finish on Hanataba No Kimi (22,713 m) is outside
-  the road-width band and remains visible. It is accepted at its current size;
-  a larger version needs the per-class band or a sightline test.
+  the road-width band and remains visible. A medium obstruction was reported on
+  Gackt - Vanilla; the finish fallback is fixed, but the object may still be
+  outside the band or a type the pass does not classify.
+- The finish distance estimate can run past the last road chunk. The
+  nearest-chunk fallback keeps road samples there; check `track_points` and
+  `occluder_block` at the finish after every occluder change.
 - The road half-width is assumed to be 6 m. A wide overhang based outside that
   band is not hidden; adjust the radius per class only after a playtest.
 - The road-chunk splitter assumes the captured mesh covers the whole track. A

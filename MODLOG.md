@@ -5,6 +5,19 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Keep road samples at the track finish
+
+- The finish block estimate can overshoot the last road chunk, leaving the
+  sample window with no chunks. `track_points` dropped from 24 to 8 to 4 and the
+  pass fell back to a straight line, so a medium obstruction on Gackt - Vanilla
+  was never tested.
+- Fall back to the nearest chunks by block gap instead of the straight line, and
+  trace `occluder_block` beside `track_points`.
+- Checks: `test_prop_retention` adds the overshoot case and passes under Wine;
+  `test_retention_trim` and `test_track_pool` pass; `--component client` builds.
+  Installed `88ef463108ec8b8b3de096482e9343682611301a3e3272e26a8de4003672b08b`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+
 ## 2026-11-30 - Cull only geometry that crosses the current road
 
 - Replace the 30 m forward corridor with a track-crossing test. Each road chunk
