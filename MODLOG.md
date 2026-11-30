@@ -1,3 +1,15 @@
+## 2026-11-30 - Hide only far crossing loops, not the near road
+
+- Re-enable foreign-road chunk hiding by default with a far-only rule: hide a
+  crossing chunk only when it is more than 160 blocks and 180 m away, and never
+  inside the +/-160-block player window. A loop close enough to drive on is the
+  road surface and must stay visible.
+- Added `race_chunk_should_hide` and native coverage for near/far, crossing and
+  non-crossing chunks.
+- The 1:19-1:22 object is the distant track loop/intersection; the same rule
+  should hide it while leaving the immediate surface intact.
+- QA level: 2. Driving replay of 1:19-1:22 pending.
+
 ## 2026-11-30 - Preserve the analysis-dump diagnostics on their own branch
 
 - `codex/analysis-dump` at `3d3d6e2` carries `SectionTrace.cs`, `TempoTrace.cs`,

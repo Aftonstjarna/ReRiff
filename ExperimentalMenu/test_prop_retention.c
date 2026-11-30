@@ -151,6 +151,12 @@ int main(void){
     CHECK(race_chunk_near_player(&behind_chunk,200));
     CHECK(!race_chunk_near_player(&outside_chunk,60));
     CHECK(!race_chunk_near_player(&protected_chunk,-1));
+    RaceRoadChunk loop_chunk={0};
+    loop_chunk.start_block=500;loop_chunk.end_block=556;
+    CHECK(race_chunk_should_hide(&loop_chunk,100,300.0f,TRUE));
+    CHECK(!race_chunk_should_hide(&loop_chunk,100,150.0f,TRUE));
+    CHECK(!race_chunk_should_hide(&loop_chunk,100,300.0f,FALSE));
+    CHECK(!race_chunk_should_hide(&loop_chunk,450,300.0f,TRUE));
     race_occluder_clear();
     void *marker=(void *)0x1234;
     CHECK(!race_occluder_held(marker,0));
