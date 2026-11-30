@@ -122,7 +122,21 @@ static void race_culling_force_custom(BYTE *strip,BOOL visible){
     BYTE *custom=*(BYTE **)(strip+256);
     if(!custom||!readable(custom,180))return;
     *((BYTE *)custom+20)=visible?1:0;
-    if(!visible)return;
+    if(!visible){
+        /* Hiding only the custom mesh left its rail/sign visuals visible, so a
+         * "culled" crossing loop still appeared as a ring of neon rails. */
+        for(int off=268;off<=300;off+=32){
+            for(int i=0;i<8;i++){
+                void **slot=(void **)(strip+off+i*4);
+                if(!readable(slot,4))continue;
+                void *rail=*slot;
+                if(!rail||!readable(rail,132))continue;
+                *((BYTE *)rail+20)=0;
+                if(race_culling_visual)race_culling_visual(rail,0);
+            }
+        }
+        return;
+    }
     *((BYTE *)custom+137)&=(BYTE)~1;
     *((DWORD *)((BYTE *)custom+128))=0x0FFF;
     BYTE *shader=*(BYTE **)(custom+152);

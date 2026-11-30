@@ -1,3 +1,15 @@
+## 2026-11-30 - Hide chunk rails with the road mesh
+
+- `race_culling_force_custom(strip,false)` hid the custom road mesh but returned
+  before hiding the strip's rail/sign visuals. A "culled" crossing loop still
+  appeared as a ring of neon rails and barriers, which matches the mid-race and
+  photo-orbit videos.
+- Hide the +268/+300 rail/sign visuals and notify their visibility callback
+  whenever the custom mesh is hidden. Re-showing still restores them.
+- Test: `test_prop_retention` checks the custom mesh and all nine rail visuals
+  are hidden together.
+- QA level: 2. Live replay of the ring/intersection pending.
+
 ## 2026-11-30 - Hide only far crossing loops, not the near road
 
 - Re-enable foreign-road chunk hiding by default with a far-only rule: hide a

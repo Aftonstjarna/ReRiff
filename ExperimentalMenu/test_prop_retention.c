@@ -151,6 +151,13 @@ int main(void){
     CHECK(race_chunk_near_player(&behind_chunk,200));
     CHECK(!race_chunk_near_player(&outside_chunk,60));
     CHECK(!race_chunk_near_player(&protected_chunk,-1));
+    BYTE hide_strip[424]={0},hide_custom[180]={0};
+    void *hide_rails[9]={0};
+    *(void **)(hide_strip+256)=hide_custom;
+    for(int i=0;i<9;i++){hide_rails[i]=VirtualAlloc(NULL,132,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);CHECK(hide_rails[i]);*((BYTE *)hide_rails[i]+20)=1;*(void **)(hide_strip+268+i*4)=hide_rails[i];}
+    race_culling_force_custom(hide_strip,0);
+    CHECK(*((BYTE *)hide_custom+20)==0);
+    for(int i=0;i<9;i++)CHECK(*((BYTE *)hide_rails[i]+20)==0);
     RaceRoadChunk loop_chunk={0};
     loop_chunk.start_block=500;loop_chunk.end_block=556;
     CHECK(race_chunk_should_hide(&loop_chunk,100,300.0f,TRUE));
