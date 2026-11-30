@@ -5,6 +5,16 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Stream Windows package extraction and tighten runtime errors
+
+- Extract the Windows server archive in 64 KiB chunks and count actual
+  decompressed bytes against the 256 MiB cap, instead of trusting ZIP headers.
+- Replace `assert` in `entry.py --self-test` with explicit errors.
+- Treat malformed or missing process records and already-stopped local servers
+  as normal states instead of uncaught exceptions.
+- Tests: 5 Windows package tests pass, 1 Windows-only test skipped.
+- QA level: 1. The native launcher stack/quoting pass remains open.
+
 ## 2026-11-30 - Bound request bodies and make local writes durable
 
 - Cap request bodies at 16 MiB in Flask and Waitress, cap batch operations at

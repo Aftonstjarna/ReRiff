@@ -7,7 +7,7 @@ move changes.
 
 ## Identity
 
-- Branch: `codex/experimental-livery-merge` (`reriff/experimental-client`).
+- Branch: `codex/stabilization`, based on `origin/reriff/experimental-client` at `b34cd8f` (`1.5.0-beta.8`). The security/stability pass lives here; the client worktree remains `codex/experimental-livery-merge`.
 - Client code head: latest commit on this branch, after `1.5.0-beta.8`. No new
   beta has been generated.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
@@ -67,6 +67,7 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
+| Windows package safety | 1 | Streaming extraction cap, explicit self-test errors and process-record handling; 5 tests pass | Native launcher stack/quoting pass pending |
 | Server security | 1 | 19 unit tests pass for path traversal, file headers, local status, admin gating, credential redaction/logout and request bounds | Container smoke and the remaining native/CI packages pending |
 | Native and managed builds | 2 | Native client `4399a18...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |

@@ -130,7 +130,7 @@ class LocalServer:
     def record(self):
         try:
             return json.loads(self.record_path.read_text())
-        except FileNotFoundError:
+        except (FileNotFoundError, OSError, ValueError):
             return None
 
     def owned(self, record):
@@ -249,7 +249,12 @@ class LocalServer:
             finally:
                 os.close(fd)
         elif self.owned(record):
-            os.kill(record['pid'], signal.SIGTERM)
+            try:
+                os.kill(record['pid'], signal.SIGTERM)
+            except ProcessLookupError:
+                return 'Local server already stopped.'
+            except OSError as error:
+                raise RuntimeError('Could not stop the local server: '+str(error)) from None
         deadline = time.monotonic()+15
         while time.monotonic() < deadline:
             if not self.owned(record):
