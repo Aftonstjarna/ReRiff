@@ -120,15 +120,16 @@ int main(void){
     float screen_road[3]={0,0,50},screen_side[3]={20,0,50},screen_edge[3]={13,0,50},screen_near_side[3]={10,0,50},screen_behind[3]={0,0,-20},screen_high[3]={0,50,50},screen_overhead[3]={0,150,50},screen_below[3]={0,-120,50};
     CHECK(race_occluder_screen_hit(screen_road,0.0f));
     CHECK(!race_occluder_screen_hit(screen_side,0.0f));
-    CHECK(race_occluder_screen_hit(screen_edge,0.0f));
+    CHECK(!race_occluder_screen_hit(screen_edge,0.0f));
     CHECK(race_occluder_screen_hit(screen_near_side,0.0f));
     CHECK(!race_occluder_screen_hit(screen_behind,0.0f));
     CHECK(race_occluder_screen_hit(screen_high,0.0f));
     CHECK(race_occluder_screen_hit(screen_overhead,0.0f));
     CHECK(!race_occluder_screen_hit(screen_below,0.0f));
-    /* A wide building whose centre is outside the band still covers the road. */
+    /* Ordinary buildings use the narrow band; track arches use the wide one. */
     float wide_origin[3]={18,0,50};
-    CHECK(race_occluder_building_hit(wide_origin,0.0f));
+    CHECK(!race_occluder_screen_hit(wide_origin,0.0f));
+    CHECK(race_occluder_screen_hit_extra(wide_origin,0.0f,24.0f));
     RaceRoadChunk protected_chunk={0},behind_chunk={0},outside_chunk={0};
     protected_chunk.start_block=100;protected_chunk.end_block=156;
     behind_chunk.start_block=0;behind_chunk.end_block=56;

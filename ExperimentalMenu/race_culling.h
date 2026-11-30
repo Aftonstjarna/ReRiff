@@ -186,7 +186,7 @@ static BOOL race_occluder_foreign(BYTE *strip,float progress){
  * origin is outside the road-width band can still cover the road on screen;
  * this test rejects only points that project into the road's screen corridor.
  * It is independent of the world-space distance that caused the old flicker. */
-static BOOL race_occluder_screen_hit(const float *pos,float pad){
+static BOOL race_occluder_screen_hit_extra(const float *pos,float pad,float extra){
     if(!race_hide_occluders||!race_occluder_camera_valid||!pos)return FALSE;
     float dx=pos[0]-race_occluder_camera_pos[0],dy=pos[1]-race_occluder_camera_pos[1],dz=pos[2]-race_occluder_camera_pos[2];
     float z=dx*race_occluder_camera_fwd[0]+dy*race_occluder_camera_fwd[1]+dz*race_occluder_camera_fwd[2];
@@ -239,34 +239,20 @@ static BOOL race_occluder_screen_hit(const float *pos,float pad){
      * Reject only geometry far below the road; overhead bridges and towers
      * cross the track view from above and must still be hidden. */
     if(road_y-pos[1]>60.0f)return FALSE;
-    /* The road is about 12 m wide; allow one building half-width beyond each
-     * edge. The limit uses the building's depth, not the road sample's. */
-    float limit=(RACE_TRACK_HALF_WIDTH+8.0f)/(z*scale);
+    /* The road is about 12 m wide. Ordinary buildings get a narrow band to
+     * avoid side pop-in; track arches and overhead structures pass a wider
+     * `extra` allowance because their origin sits outside the road. */
+    float limit=(RACE_TRACK_HALF_WIDTH+4.0f+extra)/(z*scale);
     return fabsf(sx-tx)<=limit+pad;
 }
-/* Building visuals are often modelled with their origin at one corner or at
- * the base. Probe a small footprint and an overhead column so a wide slab or a
- * tower whose origin sits outside the road band is still recognised. The
- * overhead probes are only used for objects near or above the car; a low city
- * block below an overpass must not be lifted into the road band. */
-static BOOL race_occluder_building_hit(const float *pos,float pad){
-    if(!pos)return FALSE;
-    if(race_occluder_track_hit(pos,3.0f,pad,60.0f)||race_occluder_screen_hit(pos,pad))return TRUE;
-    static const float lateral[]={-12.0f,12.0f};
-    for(unsigned i=0;i<2;i++){
-        float p[3]={pos[0]+lateral[i],pos[1],pos[2]};
-        if(race_occluder_track_hit(p,3.0f,pad,60.0f)||race_occluder_screen_hit(p,pad))return TRUE;
-        p[2]=pos[2]+lateral[i];
-        if(race_occluder_track_hit(p,3.0f,pad,60.0f)||race_occluder_screen_hit(p,pad))return TRUE;
-    }
-    if(pos[1]>race_occluder_pos[1]-60.0f){
-        static const float heights[]={20.0f,40.0f,60.0f,90.0f,120.0f,160.0f,200.0f};
-        for(unsigned i=0;i<7;i++){
-            float p[3]={pos[0],pos[1]+heights[i],pos[2]};
-            if(race_occluder_screen_hit(p,pad))return TRUE;
-        }
-    }
-    return FALSE;
+static BOOL race_occluder_screen_hit(const float *pos,float pad){
+    return race_occluder_screen_hit_extra(pos,pad,0.0f);
+}
+/* Track arches and overhead structures (types 11/12) usually originate beside
+ * or above the road even though the structure spans it. Use a wider lateral
+ * band for them only; ordinary buildings keep the narrow screen corridor. */
+static BOOL race_occluder_structure_hit(const float *pos,float pad){
+    return pos&&(race_occluder_track_hit(pos,30.0f,pad,80.0f)||race_occluder_screen_hit_extra(pos,pad,24.0f));
 }
 static void race_occluder_build_camera(BYTE *base){
     race_occluder_camera_valid=FALSE;
@@ -420,7 +406,7 @@ static void race_culling_building_occluders(BYTE *strip){
         if(!visual||!readable(visual,132))continue;
         float *pos=(float *)((BYTE *)visual+76);
         float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-        BOOL hit=race_occluder_building_hit(pos,pad>0.0f?0.02f:0.0f);
+        BOOL hit=race_occluder_track_hit(pos,3.0f,pad,60.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.02f:0.0f);
         BOOL held=race_occluder_held(visual,race_culling_frames);
         if(hit)race_occluder_hold(visual,race_culling_frames);
         if(hit||held)race_culling_hide_visual(visual,TRUE);
@@ -1787,10 +1773,14 @@ static void race_culling_strips(BYTE *base){
             race_culling_strip_block_count++;
             float *visual_pos=(float *)((BYTE *)visual+76);
             BOOL building_visual=type==8||type==9||type==13;
+            BOOL structure_visual=type==11||type==12;
             BOOL hide=FALSE;
             if(building_visual){
                 float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=race_occluder_building_hit(visual_pos,pad>0.0f?0.02f:0.0f);
+                hide=race_occluder_track_hit(visual_pos,3.0f,pad,60.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.02f:0.0f);
+            }else if(structure_visual){
+                float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
+                hide=race_occluder_structure_hit(visual_pos,pad>0.0f?0.02f:0.0f);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
                 hide=race_occluder_track_hit(visual_pos,2.0f,pad,40.0f);
@@ -1798,7 +1788,7 @@ static void race_culling_strips(BYTE *base){
             BOOL held=race_occluder_held(visual,race_culling_frames);
             if(hide)race_occluder_hold(visual,race_culling_frames);
             if(hide||held){
-                race_culling_hide_visual(visual,building_visual);
+                race_culling_hide_visual(visual,building_visual||structure_visual);
                 continue;
             }
             if(race_culling_trace&&(race_culling_frames%120)==0&&race_occluder_diag_count<5&&*((BYTE *)visual+20)==1

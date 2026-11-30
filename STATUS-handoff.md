@@ -12,7 +12,7 @@ move changes.
   the post-beta occluder fixes are dev builds until the next beta.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
-- Installed native `ReRiff.Notify.dll`: `8edd1f44c31f22269446e25ba908021f8e61264b4567666bf4231791e1926b38` (dev building-extent probes and candidate trace; earlier dev builds and beta.9 official `0b75f45e...` backed up in `.bak/versions`).
+- Installed native `ReRiff.Notify.dll`: `6c6a4f48ea709f352192e5c4dc023c329e8ed1b227c53c83ca6fc2c1da1a1c1e` (dev track-structure culling and narrow building band; earlier dev builds and beta.9 official `0b75f45e...` backed up in `.bak/versions`).
 - Installed managed `ReRiff.ClientConfig.dll`: `6d1effbed761cc0de1c66e1659d235aa4e128bcd84fb767b5787e5e2f4417323` (beta.9).
 - Installed launcher: `ff3bcff6f4749feef8c261bc59f2d67aa6e1c3d56516329abee1dd1eb101b36d` (beta.9).
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.

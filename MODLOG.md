@@ -1,3 +1,19 @@
+## 2026-11-30 - Cull track arches and narrow the ordinary building band
+
+- The candidate trace identified the 2:11 obstruction as strip types 11/12:
+  track arches / overhead structures, which the occluder did not treat as
+  buildings at all.
+- Hide types 11/12 with a wider lateral band (30 m world or a +24 m screen
+  allowance) because their origin sits beside or above the road even though the
+  structure spans it.
+- Narrow ordinary building visuals (types 8/9/13) back to a 10 m screen band
+  and remove the lateral/overhead probes, which were hiding side buildings and
+  causing the reported pop-in/out.
+- Keep the candidate trace so any remaining type 11/12 or sign miss is visible.
+- Tests: `test_prop_retention` covers the narrow building band, the wide
+  structure band and the overhead/below-road cases.
+- QA level: 2. Live replay of 2:11 and the side-pop check pending.
+
 ## 2026-11-30 - Probe building extents and trace near-candidate occluders
 
 - Test a small lateral footprint and, for objects near or above the car, an
