@@ -10,6 +10,9 @@ User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 - `docs/tests/test_container.py` now starts the container with
   `RERIFF_ADMIN_TOKEN` and sends the admin header, matching the new
   non-loopback admin gate.
+- `docs/tests/test_auth.py` now expects a wrong password to be rejected with
+  403 instead of silently reusing the account; the game derives credentials from
+  its Steam ID, so a correct password still reaches the same user.
 - Checks: syntax compile; covered by the container workflow.
 - QA level: 1.
 
