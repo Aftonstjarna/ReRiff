@@ -7,7 +7,7 @@ mod set and date.
 
 | Feature | Game | Mod set | Track / screen | QA | Evidence and open item |
 | --- | --- | --- | --- | --- | --- |
-| Server storage and access | 1.2.8 | All local mods | Local and LAN server | 1 | Identity and LAN tests cover paths, credentials, request limits and controls; image build passed; container smoke blocked by read-only Podman runtime lock |
+| Server storage and access | 1.2.8 | All local mods | Local and LAN server | 1 | 23 identity and LAN tests cover paths, credentials, request limits and controls; container smoke blocked by read-only Podman runtime directory |
 | Add-on car name alias | 1.2.8 | `sb-patty-5`, `1967-impala-5` | Garage | 4 | PATTY shows its package name; 1967 "Baby" needs a garage check |
 | Per-car paint names | 1.2.8 | `sb-patty-5`, `1967-impala-5` | Garage | 3 | `CarComposerSmoke` proves a unique `<source>_<car>` token; playtest text pending |
 | Stock string bank and menu order | 1.2.8 | All local mods | Garage, menus | 2 | Composed Common bank is byte-identical in `CarComposerSmoke`; no live diff |

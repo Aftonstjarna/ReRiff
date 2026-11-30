@@ -322,3 +322,8 @@ User-facing release text stays in `RELEASE-NOTES.md`; live state is in
   score-zone rails and type-10 special blocks vanilla.
 - Checks: `test_retention_trim`, `test_prop_retention`, live tier logs at 10/1/5.
 - QA level: 4. Destructible coverage remains track-dependent.
+
+## Audit follow-up — 2026-11-30
+
+- Harden Windows server ZIP extraction with aggregate streamed-byte limits, Windows name and path-collision checks; handle local server stop races and sanitize result messages. Add security cases to container smoke. The runtime self-test and corrupt-record handling were already fixed.
+- QA level 1: `python3 -m unittest LinuxRuntime.test_windows_package -v` (7 passed, 1 Windows-only skipped); `python3 scripts/test_server_identity.py` (14 passed); `python3 scripts/test_local_server_lan.py` (9 passed); `python3 -O LinuxRuntime/entry.py --self-test` passed. Container smoke and Distrobox could not start because the Podman runtime directory is read-only. `python3 scripts/test-linux-installer.py` could not run because GTK 3 development metadata is unavailable.
