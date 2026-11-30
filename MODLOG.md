@@ -1,3 +1,20 @@
+## 2026-11-30 - Fix occluder depth alignment, below-road hiding and road protection
+
+- Compare a building with the road at the building's own camera depth instead
+  of a road sample at a different depth. The old comparison used the wrong
+  perspective and hid side blocks far too eagerly.
+- Reject a screen hit when the building is more than 60 m above or below the
+  road at that depth. City blocks below an overpass shared the road's screen X
+  and disappeared, then popped back when the hold expired.
+- Protect every road chunk inside the occluder sample window (block - 4 to
+  block + 80), not only the chunk containing the block index, so the surface
+  under and immediately ahead of the car cannot be culled.
+- Shorten the occluder hold from 120 to 45 frames (about 0.75 s) so a false hit
+  cannot hide a whole skyline for two seconds.
+- Tests: `test_prop_retention` covers below-road rejection, depth-aligned
+  screen hits, the shorter hold and the road-window protection.
+- QA level: 2. Needs a live replay on the reported track.
+
 ## 2026-11-30 - Let operators require admin credentials on loopback
 
 - Add `RERIFF_ADMIN_LOCAL_BYPASS` (default `1`). When set to `0`, requests from

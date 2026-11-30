@@ -89,7 +89,7 @@ static BOOL race_occluder_camera_valid;
 static float race_occluder_camera_pos[3],race_occluder_camera_right[3],race_occluder_camera_fwd[3];
 static float race_occluder_camera_fov=70.0f,race_screen_aspect=16.0f/9.0f;
 #define RACE_OCCLUDER_HOLD_MAX 256
-#define RACE_OCCLUDER_HOLD_FRAMES 120
+#define RACE_OCCLUDER_HOLD_FRAMES 45
 static void *race_occluder_held_visual[RACE_OCCLUDER_HOLD_MAX];
 static unsigned race_occluder_held_until[RACE_OCCLUDER_HOLD_MAX];
 static unsigned race_occluder_held_count;
@@ -192,21 +192,56 @@ static BOOL race_occluder_screen_hit(const float *pos,float pad){
     if(z<1.0f)return FALSE;
     float tan_half=tanf(race_occluder_camera_fov*0.5f*0.0174532925f);
     if(tan_half<0.01f)return FALSE;
-    float sx=(dx*race_occluder_camera_right[0]+dy*race_occluder_camera_right[1]+dz*race_occluder_camera_right[2])/(z*tan_half*race_screen_aspect);
-    for(unsigned i=0;i<race_occluder_track_count;i++){
-        float ex=race_occluder_track[i][0]-race_occluder_camera_pos[0];
-        float ey=race_occluder_track[i][1]-race_occluder_camera_pos[1];
-        float ez=race_occluder_track[i][2]-race_occluder_camera_pos[2];
-        float depth=ex*race_occluder_camera_fwd[0]+ey*race_occluder_camera_fwd[1]+ez*race_occluder_camera_fwd[2];
-        if(depth<1.0f||depth<z-5.0f)continue;
-        float tx=(ex*race_occluder_camera_right[0]+ey*race_occluder_camera_right[1]+ez*race_occluder_camera_right[2])/(depth*tan_half*race_screen_aspect);
-        /* The road is about 12 m wide; allow one building half-width beyond
-         * each edge. This is a perspective corridor, so a distant side object
-         * gets a much narrower tolerance than a near one. */
-        float limit=(RACE_TRACK_HALF_WIDTH+8.0f)/(depth*tan_half*race_screen_aspect);
-        if(fabsf(sx-tx)<=limit+pad)return TRUE;
+    float scale=tan_half*race_screen_aspect;
+    if(scale<0.0001f)return FALSE;
+    float sx=(dx*race_occluder_camera_right[0]+dy*race_occluder_camera_right[1]+dz*race_occluder_camera_right[2])/(z*scale);
+    /* Compare against the road at the building's own depth. Comparing a near
+     * building with a far road sample used the wrong perspective and hid
+     * whole side blocks. Interpolate between the samples that bracket the
+     * building's depth; fall back to the nearest sample at the ends. */
+    BOOL found=FALSE;float tx=0.0f,road_y=0.0f;
+    for(unsigned i=0;i+1<race_occluder_track_count;i++){
+        float ax=race_occluder_track[i][0]-race_occluder_camera_pos[0];
+        float ay=race_occluder_track[i][1]-race_occluder_camera_pos[1];
+        float az=race_occluder_track[i][2]-race_occluder_camera_pos[2];
+        float bx=race_occluder_track[i+1][0]-race_occluder_camera_pos[0];
+        float by=race_occluder_track[i+1][1]-race_occluder_camera_pos[1];
+        float bz=race_occluder_track[i+1][2]-race_occluder_camera_pos[2];
+        float da=ax*race_occluder_camera_fwd[0]+ay*race_occluder_camera_fwd[1]+az*race_occluder_camera_fwd[2];
+        float db=bx*race_occluder_camera_fwd[0]+by*race_occluder_camera_fwd[1]+bz*race_occluder_camera_fwd[2];
+        if(da<1.0f||db<1.0f)continue;
+        if((da<=z&&z<=db)||(db<=z&&z<=da)){
+            float span=db-da;
+            float t=fabsf(span)>0.0001f?(z-da)/span:0.5f;
+            float xa=ax*race_occluder_camera_right[0]+ay*race_occluder_camera_right[1]+az*race_occluder_camera_right[2];
+            float xb=bx*race_occluder_camera_right[0]+by*race_occluder_camera_right[1]+bz*race_occluder_camera_right[2];
+            float txa=xa/(da*scale),txb=xb/(db*scale);
+            tx=txa+(txb-txa)*t;
+            road_y=race_occluder_track[i][1]+(race_occluder_track[i+1][1]-race_occluder_track[i][1])*t;
+            found=TRUE;break;
+        }
     }
-    return FALSE;
+    if(!found){
+        float best=1e30f;
+        for(unsigned i=0;i<race_occluder_track_count;i++){
+            float ex=race_occluder_track[i][0]-race_occluder_camera_pos[0];
+            float ey=race_occluder_track[i][1]-race_occluder_camera_pos[1];
+            float ez=race_occluder_track[i][2]-race_occluder_camera_pos[2];
+            float depth=ex*race_occluder_camera_fwd[0]+ey*race_occluder_camera_fwd[1]+ez*race_occluder_camera_fwd[2];
+            if(depth<1.0f)continue;
+            float delta=fabsf(depth-z);
+            if(delta<best){best=delta;tx=(ex*race_occluder_camera_right[0]+ey*race_occluder_camera_right[1]+ez*race_occluder_camera_right[2])/(depth*scale);road_y=race_occluder_track[i][1];found=TRUE;}
+        }
+        if(!found||best>25.0f)return FALSE;
+    }
+    /* A city below an overpass shares the road's screen X but not its height;
+     * without this check the whole skyline was hidden and popped back after
+     * the hold expired. */
+    if(fabsf(pos[1]-road_y)>60.0f)return FALSE;
+    /* The road is about 12 m wide; allow one building half-width beyond each
+     * edge. The limit uses the building's depth, not the road sample's. */
+    float limit=(RACE_TRACK_HALF_WIDTH+8.0f)/(z*scale);
+    return fabsf(sx-tx)<=limit+pad;
 }
 static void race_occluder_build_camera(BYTE *base){
     race_occluder_camera_valid=FALSE;
@@ -483,6 +518,11 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
     char detail[180];snprintf(detail,sizeof(detail),"Road chunks built: range=%d..%d total_blocks=%d added=%u all=%u.",
         vertex_start,vertex_end,master_total,added,race_culling_road_chunk_count);log_line(detail);
 }
+/* The road segment used to build the occluder polyline must never be hidden:
+ * it is the surface under and immediately ahead of the car. */
+static BOOL race_chunk_near_player(const RaceRoadChunk *chunk,int block){
+    return chunk&&block>=0&&chunk->end_block>block-4&&chunk->start_block<block+80;
+}
 static void race_culling_road_chunks_apply(void){
     BOOL gate=race_hide_occluders&&race_occluder_pose_valid&&race_occluder_block>=0;
     unsigned nearest=~0u;float nearest_distance=1e30f;BOOL current=FALSE;
@@ -513,7 +553,7 @@ static void race_culling_road_chunks_apply(void){
                     if(race_occluder_track_hit(chunk->samples[s],0.5f,pad,40.0f)){crosses=TRUE;break;}
                 }
             }
-            BOOL protect=gap==0||i==nearest||distance<2.0f;
+            BOOL protect=gap==0||i==nearest||distance<2.0f||race_chunk_near_player(chunk,race_occluder_block);
             if(!protect&&crosses)hide=TRUE;
         }
         if(hide)race_occluder_chunks++;
