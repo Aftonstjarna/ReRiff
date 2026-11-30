@@ -19,10 +19,11 @@ static BOOL WINAPI fake_close(HINTERNET h){(void)h;return TRUE;}
 #define CHECK(c) do{if(!(c)){printf("FAIL %d: %s\n",__LINE__,#c);return 1;}}while(0)
 int main(void){
     WCHAR tmp[CAP],dest[CAP];CHECK(GetTempPathW(CAP,tmp));CHECK(GetTempFileNameW(tmp,L"rud",0,folder));CHECK(DeleteFileW(folder)&&CreateDirectoryW(folder,NULL));path(ini,L"server.ini");CHECK(WritePrivateProfileStringW(L"diagnostics",L"logging_enabled",L"false",ini));path(dest,L"package.run");
+    CHECK(!update_download(NULL,L"http://example.invalid/package",dest,100));CHECK(wcsstr(update_problem,L"non-HTTPS")&&GetFileAttributesW(dest)==INVALID_FILE_ATTRIBUTES);
     length=140924930;CHECK(!update_download(NULL,L"https://example.invalid/package",dest,64*1024*1024));CHECK(wcsstr(update_problem,L"64.0 MiB")&&GetFileAttributesW(dest)==INVALID_FILE_ATTRIBUTES);
     length=0;CHECK(!update_download(NULL,L"https://example.invalid/package",dest,1));CHECK(wcsstr(update_problem,L"limit")&&GetFileAttributesW(dest)==INVALID_FILE_ATTRIBUTES);
     response=404;CHECK(!update_download(NULL,L"https://example.invalid/package",dest,100));CHECK(wcsstr(update_problem,L"not found")&&wcsstr(update_problem,L"404"));
     response=200;length=4;CHECK(update_download(NULL,L"https://example.invalid/package",dest,100));CHECK(!*update_problem);
     CHECK(!update_download(NULL,L"https://example.invalid/package",dest,100));CHECK(GetFileAttributesW(dest)!=INVALID_FILE_ATTRIBUTES);
-    DeleteFileW(dest);DeleteFileW(ini);CHECK(RemoveDirectoryW(folder));puts("PASS: declared/streamed size-limit reasons, HTTP errors, successful download and preservation of pre-existing destinations.");return 0;
+    DeleteFileW(dest);DeleteFileW(ini);python_remove_stage(folder);CHECK(GetFileAttributesW(folder)==INVALID_FILE_ATTRIBUTES);puts("PASS: declared/streamed size-limit reasons, HTTP errors, successful download and preservation of pre-existing destinations.");return 0;
 }

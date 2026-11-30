@@ -47,7 +47,7 @@ static void python_remove_stage(const WCHAR *root){python_remove_stage_inner(roo
 static BOOL python_download(const WCHAR *destination){
     HINTERNET internet=InternetOpenW(L"ReRiff Python setup",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);if(!internet)return FALSE;
     DWORD timeout=30000;InternetSetOptionW(internet,INTERNET_OPTION_CONNECT_TIMEOUT,&timeout,sizeof(timeout));InternetSetOptionW(internet,INTERNET_OPTION_RECEIVE_TIMEOUT,&timeout,sizeof(timeout));
-    HINTERNET request=InternetOpenUrlW(internet,PYTHON_RUNTIME_URL,NULL,0,INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI,0);
+    HINTERNET request=InternetOpenUrlW(internet,PYTHON_RUNTIME_URL,NULL,0,INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_SECURE,0);
     DWORD status=0,size=sizeof(status),total=0,count,written;BOOL ok=FALSE;
     if(request&&HttpQueryInfoW(request,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&status,&size,NULL)&&status==200){
         HANDLE file=CreateFileW(destination,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);

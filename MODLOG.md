@@ -5,6 +5,16 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Require HTTPS for launcher downloads
+
+- Reject non-HTTPS update URLs before opening WinINet and set
+  `INTERNET_FLAG_SECURE` on update and private-Python downloads.
+- Cover the rejected HTTP path in `test_update_download_errors`; use bounded
+  stage removal for the fixture cleanup.
+- Checks: launcher/setup/updater build; `test_update_download_errors` and
+  `test_python_runtime` pass under Wine.
+- QA level: 2. Redirect validation and temp-directory randomization remain open.
+
 ## 2026-11-30 - Raise launcher stack headroom and bound stage removal
 
 - Build the launcher, setup and updater with an 8 MiB Windows stack reserve so

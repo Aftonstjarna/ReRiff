@@ -14,8 +14,12 @@ static int automatic_progress_stage=PROGRESS_CHECK;
 static BOOL update_download(HINTERNET session,const WCHAR *url,const WCHAR *destination,DWORD maximum) {
     ULONGLONG started=GetTickCount64();
     update_problem[0]=0;if(automatic_update&&progress_cancelled())return FALSE;
+    if(!url||_wcsnicmp(url,L"https://",8)){
+        wcscpy(update_problem,L"Refused a non-HTTPS update URL.");
+        log_message(update_problem);return FALSE;
+    }
     HINTERNET req=InternetOpenUrlW(session,url,L"Accept: application/vnd.github+json\r\n",(DWORD)-1,
-        INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_NO_COOKIES,0);
+        INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_NO_COOKIES|INTERNET_FLAG_SECURE,0);
     DWORD error=req?0:GetLastError(),code=0,size=sizeof(code),read=0,written=0,total=0;BOOL ok=FALSE,created=FALSE;
     if(req&&HttpQueryInfoW(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&size,NULL)&&code==200){
         DWORD expected_bytes=0,expected_size=sizeof(expected_bytes);
