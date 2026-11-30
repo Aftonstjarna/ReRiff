@@ -109,11 +109,20 @@ int main(void){
     CHECK(race_occluder_track_hit(edge,4.0f,0.0f,12.0f));
     CHECK(!race_occluder_track_hit(outside,4.0f,0.0f,12.0f));
     CHECK(race_occluder_track_hit(outside,4.0f,4.0f,12.0f));
-    float near_side[3]={19,0,0},far_side[3]={19,0,200};
-    CHECK(race_occluder_near_scale(near_side)>0.8f);
-    CHECK(race_occluder_near_scale(far_side)==0.0f);
-    CHECK(!race_occluder_track_hit(near_side,4.0f,0.0f,12.0f));
-    CHECK(race_occluder_track_hit(near_side,4.0f+race_occluder_near_scale(near_side)*12.0f,0.0f,12.0f));
+    /* Screen-space line of sight uses the real camera pose. A point over the
+     * road is hidden; the same offset far to the side is not. */
+    race_occluder_camera_valid=TRUE;
+    race_occluder_camera_pos[0]=0;race_occluder_camera_pos[1]=0;race_occluder_camera_pos[2]=-10;
+    race_occluder_camera_right[0]=1;race_occluder_camera_right[1]=0;race_occluder_camera_right[2]=0;
+    race_occluder_camera_fwd[0]=0;race_occluder_camera_fwd[1]=0;race_occluder_camera_fwd[2]=1;
+    race_occluder_camera_fov=90.0f;race_screen_aspect=16.0f/9.0f;
+    float screen_road[3]={0,0,50},screen_side[3]={20,0,50},screen_near_side[3]={10,0,50},screen_behind[3]={0,0,-20},screen_high[3]={0,50,50};
+    CHECK(race_occluder_screen_hit(screen_road,0.0f));
+    CHECK(!race_occluder_screen_hit(screen_side,0.0f));
+    CHECK(race_occluder_screen_hit(screen_side,0.06f));
+    CHECK(race_occluder_screen_hit(screen_near_side,0.0f));
+    CHECK(!race_occluder_screen_hit(screen_behind,0.0f));
+    CHECK(race_occluder_screen_hit(screen_high,0.0f));
     CHECK(race_occluder_foreign(strip_hdr,200.0f));
     CHECK(!race_occluder_foreign(strip_hdr,120.0f));
 

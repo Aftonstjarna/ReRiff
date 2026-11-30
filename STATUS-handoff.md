@@ -12,7 +12,7 @@ move changes.
   beta has been generated.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
-- Installed native `ReRiff.Notify.dll`: `c2d46e89a267127cfdf09986153a6a62e068bf86c130469221cf65fecdf1ad25` (near-building band and car-start polyline; previous `88ef463...`, `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
+- Installed native `ReRiff.Notify.dll`: `9260ff9624e140dedb03b234ee991587b6e7d0af05785e046a7683197d5b2f67` (screen-space road corridor; previous `c2d46e...`, `88ef463...`, `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
 - Installed managed `ReRiff.ClientConfig.dll`: `ff2e73deb5e53ba766740bea6122c907ab089bcc40ffc040b944f37ffe055573` (interval default policy; previous `e3c3...` saved at `/tmp/opencode/ReRiff.ClientConfig.dll.pre-progression`).
 - Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
@@ -22,17 +22,16 @@ move changes.
 
 ## Objective
 
-The 30 m corridor flicker is resolved: the Hanataba No Kimi playtest had no
-roadside toggling, with `track_points=24` and `occluders=0/0/0` apart from two
-samples with one chunk (`0/0/1`).
+The 30 m corridor flicker was resolved, but the near-building band (up to 22 m
+at the car) reintroduced it on "Gackt - Vanilla". That band is removed. Roadside
+scenery is back to the narrow road-width rule.
 
-A medium obstruction is still visible in the middle of "Gackt - Vanilla" with
-`occluders=0/0/0`. The visual is a close type 8/9 structure whose mesh origin
-sits outside the 10 m road band even though its facade covers the track. The
-installed build widens the band for buildings within 100 m (up to 22 m at the
-car) and starts the track polyline at the car, so a near side object is measured
-against the view line rather than the next chunk sample. The finish fallback
-from the previous build remains. It needs a playtest on the reported track.
+The medium obstruction in the middle of the same track remains. It is a type 8/9
+building whose mesh origin is outside the road band even though its facade
+covers the track. The installed build projects each building against the final
+race camera and hides it when it falls inside the road's screen corridor. That
+test is independent of world lateral distance. It needs a playtest; the trace
+reports `screen_camera=1` when the camera pose was available.
 
 ## Progression defaults
 
@@ -68,13 +67,13 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Native and managed builds | 2 | Native client `c2d46e8...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
+| Native and managed builds | 2 | Native client `9260ff9...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
 | Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |
 | Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
 | Occluder pass | 4 | Hanataba No Kimi, 22,713 m, 4,930 blocks, tier 10; no roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples | One small intersection near the finish is outside the band; monitor for larger obstructions |
 | Occluder at track finish | 2 | Latest log drops `track_points` 24 -> 8 -> 4 at the end; nearest-chunk fallback and `occluder_block` trace installed `88ef463...` | Fixed; keep checking `track_points` at the finish |
-| Close building overhang | 2 | Gackt - Vanilla middle; `occluders=0/0/0`; type 8/9 origin outside the 10 m band; near band and car-start polyline installed `c2d46e8...` | Retest pending |
+| Close building overhang | 2 | Gackt - Vanilla middle; near band reintroduced flicker and was removed; screen-space road corridor installed `9260ff9...`; `screen_camera` trace added | Retest pending |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
@@ -100,22 +99,24 @@ visual or gameplay bug.
 
 ## Next move
 
-1. Retest "Gackt - Vanilla" with the installed `c2d46e8...` client. The medium
-   obstruction should raise `occluders` above `0/0/0`; at the finish,
-   `track_points` should stay above 4 and `occluder_block` should be near the
-   last block.
-2. If the medium obstruction remains, capture the log line at that moment. The
-   next step is an actual bounding-volume test for type 8/9, not another blanket
-   radius increase; do not restore the 30 m corridor.
+1. Retest "Gackt - Vanilla" with the installed `9260ff9...` client. The medium
+   obstruction should raise `occluders` above `0/0/0`; confirm
+   `screen_camera=1` in the trace. Roadside flicker should be gone; if it
+   returns, compare with `hide_occluders=false`.
+2. If the medium obstruction remains with `screen_camera=1`, capture the log
+   line at that moment. The next step is a bounding-volume test or a candidate
+   trace for that visual, not another blanket radius increase; do not restore
+   the 30 m corridor.
 3. If small intersections start appearing on more tracks, add a near-miss trace
    (objects inside a diagnostic band but outside the hide band) before changing
    the thresholds.
 
 ## Risks and limits
 
-- The occluder pass hides on-road crossings and close near-side overhangs, not
-  every screen-space blocker. Distant roadside scenery is left visible by
-  design, because treating proximity as occlusion caused the flicker.
+- The occluder pass hides on-road crossings and buildings whose origin projects
+  into the road's screen corridor, not every screen-space blocker. Distant
+  roadside scenery stays visible; the world-distance band that caused the
+  flicker is gone.
 - A small intersection near the finish on Hanataba No Kimi (22,713 m) is outside
   the road-width band and remains visible. A medium obstruction was reported on
   Gackt - Vanilla; the finish fallback is fixed, but the object may still be
@@ -123,9 +124,10 @@ visual or gameplay bug.
 - The finish distance estimate can run past the last road chunk. The
   nearest-chunk fallback keeps road samples there; check `track_points` and
   `occluder_block` at the finish after every occluder change.
-- The near-building band is wider (up to 22 m at the car). It is narrower than
-  the old 30 m corridor, but close roadside objects can still toggle; compare
-  with `hide_occluders=false` if flicker returns.
+- The screen test needs the final race camera. When `screen_camera=0`, only the
+  narrow on-road rule runs, so a wide overhang can remain. The corridor is 8% of
+  half-width from the road centre; a facade whose origin projects outside it can
+  remain visible.
 - The road half-width is assumed to be 6 m. A wide overhang based outside that
   band is not hidden; adjust the radius per class only after a playtest.
 - The road-chunk splitter assumes the captured mesh covers the whole track. A

@@ -1,3 +1,4 @@
+#include <math.h>
 /* Optional track culling disable.
  *
  * The race manager keeps every gaTriggerCullingVolume that was created from
@@ -84,6 +85,9 @@ static int race_occluder_block;
 static unsigned race_occluder_buildings,race_occluder_blocks,race_occluder_chunks;
 static float race_occluder_track[RACE_TRACK_POINT_MAX][3];
 static unsigned race_occluder_track_count;
+static BOOL race_occluder_camera_valid;
+static float race_occluder_camera_pos[3],race_occluder_camera_right[3],race_occluder_camera_fwd[3];
+static float race_occluder_camera_fov=70.0f,race_screen_aspect=16.0f/9.0f;
 static BOOL race_culling_player_pose(BYTE *base,float *pos,float *fwd);
 static float race_culling_player_distance(BYTE *base);
 /* Side type-6 strips reuse the original sign tick at a shifted pace time.
@@ -172,16 +176,51 @@ static BOOL race_occluder_foreign(BYTE *strip,float progress){
     if(delta<0.0f)delta=-delta;
     return delta>64.0f;
 }
-/* A close building occupies much more of the view than the same building 100 m
- * away, and its mesh origin may sit outside the road-width band even when the
- * facade overhangs the track. Widen the band only near the car; distant scenery
- * keeps the narrow crossing test. */
-static float race_occluder_near_scale(const float *pos){
-    if(!pos)return 0.0f;
-    float dx=pos[0]-race_occluder_pos[0],dz=pos[2]-race_occluder_pos[2];
-    float d2=dx*dx+dz*dz;
-    if(d2>=100.0f*100.0f)return 0.0f;
-    return 1.0f-sqrtf(d2)/100.0f;
+/* Project the world point against the final race camera. A building whose
+ * origin is outside the road-width band can still cover the road on screen;
+ * this test rejects only points that project into the road's screen corridor.
+ * It is independent of the world-space distance that caused the old flicker. */
+static BOOL race_occluder_screen_hit(const float *pos,float pad){
+    if(!race_hide_occluders||!race_occluder_camera_valid||!pos)return FALSE;
+    float dx=pos[0]-race_occluder_camera_pos[0],dy=pos[1]-race_occluder_camera_pos[1],dz=pos[2]-race_occluder_camera_pos[2];
+    float z=dx*race_occluder_camera_fwd[0]+dy*race_occluder_camera_fwd[1]+dz*race_occluder_camera_fwd[2];
+    if(z<1.0f)return FALSE;
+    float tan_half=tanf(race_occluder_camera_fov*0.5f*0.0174532925f);
+    if(tan_half<0.01f)return FALSE;
+    float sx=(dx*race_occluder_camera_right[0]+dy*race_occluder_camera_right[1]+dz*race_occluder_camera_right[2])/(z*tan_half*race_screen_aspect);
+    for(unsigned i=0;i<race_occluder_track_count;i++){
+        float ex=race_occluder_track[i][0]-race_occluder_camera_pos[0];
+        float ey=race_occluder_track[i][1]-race_occluder_camera_pos[1];
+        float ez=race_occluder_track[i][2]-race_occluder_camera_pos[2];
+        float depth=ex*race_occluder_camera_fwd[0]+ey*race_occluder_camera_fwd[1]+ez*race_occluder_camera_fwd[2];
+        if(depth<1.0f||depth<z-5.0f)continue;
+        float tx=(ex*race_occluder_camera_right[0]+ey*race_occluder_camera_right[1]+ez*race_occluder_camera_right[2])/(depth*tan_half*race_screen_aspect);
+        if(fabsf(sx-tx)<=0.16f+pad)return TRUE;
+    }
+    return FALSE;
+}
+static void race_occluder_build_camera(BYTE *base){
+    race_occluder_camera_valid=FALSE;
+    if(!base)return;
+    void *camera=race_photo_final_camera(base,NULL);
+    if(!camera||!readable(camera,116))return;
+    float *m=(float *)((BYTE *)camera+68);
+    for(int i=0;i<3;i++){
+        race_occluder_camera_right[i]=m[i];
+        race_occluder_camera_fwd[i]=m[6+i];
+    }
+    float length=race_occluder_camera_fwd[0]*race_occluder_camera_fwd[0]+race_occluder_camera_fwd[1]*race_occluder_camera_fwd[1]+race_occluder_camera_fwd[2]*race_occluder_camera_fwd[2];
+    if(!(length>0.0001f))return;
+    length=sqrtf(length);
+    for(int i=0;i<3;i++)race_occluder_camera_fwd[i]/=length;
+    length=race_occluder_camera_right[0]*race_occluder_camera_right[0]+race_occluder_camera_right[1]*race_occluder_camera_right[1]+race_occluder_camera_right[2]*race_occluder_camera_right[2];
+    if(!(length>0.0001f))return;
+    length=sqrtf(length);
+    for(int i=0;i<3;i++)race_occluder_camera_right[i]/=length;
+    race_occluder_camera_pos[0]=m[9];race_occluder_camera_pos[1]=m[10];race_occluder_camera_pos[2]=m[11];
+    float fov=*((float *)((BYTE *)camera+48));
+    if(fov>=20.0f&&fov<=120.0f)race_occluder_camera_fov=fov;
+    race_occluder_camera_valid=TRUE;
 }
 /* Collect the current road's centre line from the captured chunks. Only the
  * player's block window is used, so a foreign loop is not included as "the
@@ -271,8 +310,7 @@ static void race_culling_building_occluders(BYTE *strip){
         if(!visual||!readable(visual,132))continue;
         float *pos=(float *)((BYTE *)visual+76);
         float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-        float near_scale=race_occluder_near_scale(pos);
-        if(race_occluder_track_hit(pos,4.0f+near_scale*12.0f,pad,18.0f+near_scale*12.0f))
+        if(race_occluder_track_hit(pos,4.0f,pad,18.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.06f:0.0f))
             race_culling_hide_visual(visual,TRUE);
     }
 }
@@ -873,6 +911,9 @@ static BOOL install_race_culling(BYTE *base){
     GetPrivateProfileStringW(L"graphics",L"retain_buildings",L"auto",buildings,16,client);
     GetPrivateProfileStringW(L"graphics",L"hide_occluders",L"true",occluders,16,client);
     race_hide_occluders=!_wcsicmp(occluders,L"true")||!_wcsicmp(occluders,L"yes")||!wcscmp(occluders,L"1");
+    int render_width=GetPrivateProfileIntW(L"graphics",L"render_width",0,client);
+    int render_height=GetPrivateProfileIntW(L"graphics",L"render_height",0,client);
+    if(render_width>0&&render_height>0)race_screen_aspect=(float)render_width/(float)render_height;
     BOOL buildings_auto=!_wcsicmp(buildings,L"auto");
     race_retain_buildings=buildings_auto?visual_retention:(!_wcsicmp(buildings,L"true")||!_wcsicmp(buildings,L"yes")||!wcscmp(buildings,L"1"));
     if(!race_culling_enabled)return TRUE;
@@ -1618,8 +1659,7 @@ static void race_culling_strips(BYTE *base){
             BOOL hide=FALSE;
             if(building_visual){
                 float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                float near_scale=race_occluder_near_scale(visual_pos);
-                hide=race_occluder_track_hit(visual_pos,4.0f+near_scale*12.0f,pad,18.0f+near_scale*12.0f);
+                hide=race_occluder_track_hit(visual_pos,4.0f,pad,18.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.06f:0.0f);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
                 hide=race_occluder_track_hit(visual_pos,2.5f,pad,18.0f);
@@ -1693,6 +1733,7 @@ static void race_culling_frame(void){
         }
     }
     race_occluder_build_track();
+    race_occluder_build_camera(base);
     race_culling_apply(manager,paused);
     race_culling_strips(base);
     race_culling_sign_tick(base);
@@ -1706,6 +1747,6 @@ static void race_culling_frame(void){
     race_culling_counts(base);
     if((race_culling_frames%120)!=0)return;
     char line[560];
-    snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u track_points=%u occluder_block=%d",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks,race_occluder_track_count,race_occluder_block);
+    snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u track_points=%u occluder_block=%d screen_camera=%d",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks,race_occluder_track_count,race_occluder_block,race_occluder_camera_valid?1:0);
     log_line(line);
 }

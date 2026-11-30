@@ -5,6 +5,25 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Replace the near-building band with a screen-space road corridor
+
+- The 22 m near-building band reintroduced roadside flicker on Gackt - Vanilla
+  and still missed the medium mid-track obstruction. Remove it; the world-space
+  building test is back to the road-width band.
+- Add a camera-projected road corridor. The final race camera is read each
+  frame; a building is hidden when its origin projects within 8% of half-width
+  from the current road centreline and it is nearer than that road point. This
+  follows the actual view instead of a world lateral radius.
+- Trace `screen_camera=1` when the camera pose was available.
+- Checks: `test_prop_retention` covers on-road, screen-over-road, screen-side,
+  behind-camera, high-object, hysteresis and finish-overshoot cases; native
+  client builds. Installed
+  `9260ff9624e140dedb03b234ee991587b6e7d0af05785e046a7683197d5b2f67`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+- Open: if the obstruction remains with `screen_camera=1`, the object's origin
+  projects outside the corridor or it is not a type 8/9/13 visual. Add a
+  candidate trace for its type and position before widening anything.
+
 ## 2026-11-30 - Align the client default balance with the server
 
 - Promote the interval discount policy from the local `singleplayer.ini` to the
