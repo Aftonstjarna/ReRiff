@@ -1,3 +1,15 @@
+## 2026-11-30 - Probe building extents and trace near-candidate occluders
+
+- Test a small lateral footprint and, for objects near or above the car, an
+  overhead column instead of only the visual origin. Wide slabs and towers
+  whose origin sits outside the road band were staying visible.
+- Log up to five visible near-candidates per trace frame with their strip type,
+  position and progress so the remaining 2:07 obstruction can be identified as
+  a building visual or a sign/track section.
+- Tests: `test_prop_retention` covers a wide building whose centre is outside
+  the band; native culling tests pass under Wine.
+- QA level: 2. Live replay of the 2:07 obstruction pending.
+
 ## 2026-11-30 - Adopt a stable-release optimization gate
 
 - Stable promotions now require the optimization pass in

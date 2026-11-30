@@ -126,6 +126,9 @@ int main(void){
     CHECK(race_occluder_screen_hit(screen_high,0.0f));
     CHECK(race_occluder_screen_hit(screen_overhead,0.0f));
     CHECK(!race_occluder_screen_hit(screen_below,0.0f));
+    /* A wide building whose centre is outside the band still covers the road. */
+    float wide_origin[3]={18,0,50};
+    CHECK(race_occluder_building_hit(wide_origin,0.0f));
     RaceRoadChunk protected_chunk={0},behind_chunk={0},outside_chunk={0};
     protected_chunk.start_block=100;protected_chunk.end_block=156;
     behind_chunk.start_block=0;behind_chunk.end_block=56;
