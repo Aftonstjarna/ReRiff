@@ -323,6 +323,51 @@ static void race_occluder_hold(void *visual,unsigned now){
     race_occluder_held_until[slot]=now+RACE_OCCLUDER_HOLD_FRAMES;
 }
 static void race_occluder_clear(void){race_occluder_held_count=0;}
+/* Locate the player's actual block index from the captured 3D road chunks.
+ * Dividing travel distance by average block length drifts hundreds of blocks
+ * ahead of the car on long tracks, which shifted the entire occluder polyline
+ * off the player's road. Match 3D distance + travel direction instead, using
+ * the distance estimate only as a gentle tie-breaker where two loops cross. */
+static int race_occluder_locate_block(int estimate){
+    if(!race_occluder_pose_valid||!race_culling_road_chunk_count)return estimate;
+    int best_block=estimate;
+    float best_score=1e30f;
+    float best_dist2=1e30f;
+    for(unsigned i=0;i<race_culling_road_chunk_count;i++){
+        RaceRoadChunk *chunk=&race_culling_road_chunks[i];
+        if(!chunk->strip||!chunk->sample_count)continue;
+        unsigned count=chunk->sample_count;
+        for(unsigned s=0;s<count;s++){
+            if(!race_occluder_sample_valid(chunk->samples[s]))continue;
+            float dx=chunk->samples[s][0]-race_occluder_pos[0];
+            float dy=chunk->samples[s][1]-race_occluder_pos[1];
+            float dz=chunk->samples[s][2]-race_occluder_pos[2];
+            float dist2=dx*dx+dy*dy+dz*dz;
+            float penalty=0.0f;
+            /* Disambiguate opposite-direction crossings using the chunk tangent. */
+            unsigned a=s>0?s-1:s,b=s+1<count?s+1:s;
+            if(a!=b&&race_occluder_sample_valid(chunk->samples[a])&&race_occluder_sample_valid(chunk->samples[b])){
+                float tx=chunk->samples[b][0]-chunk->samples[a][0];
+                float ty=chunk->samples[b][1]-chunk->samples[a][1];
+                float tz=chunk->samples[b][2]-chunk->samples[a][2];
+                float tlen=sqrtf(tx*tx+ty*ty+tz*tz);
+                if(tlen>0.01f){
+                    float dot=(tx*race_occluder_fwd[0]+ty*race_occluder_fwd[1]+tz*race_occluder_fwd[2])/tlen;
+                    if(dot<0.0f)penalty+=2500.0f;
+                }
+            }
+            int span=chunk->end_block-chunk->start_block;
+            int block=count>1?chunk->start_block+(int)((span*(int)s)/(int)(count-1)):chunk->start_block+span/2;
+            if(estimate>=0){
+                float db=(float)(block-estimate);
+                penalty+=0.00005f*db*db;
+            }
+            float score=dist2+penalty;
+            if(score<best_score){best_score=score;best_dist2=dist2;best_block=block;}
+        }
+    }
+    return best_dist2<10000.0f?best_block:estimate;
+}
 /* Collect the current road's centre line from the captured chunks. Only the
  * player's block window is used, so a foreign loop is not included as "the
  * road" and cannot keep itself visible. */
@@ -330,11 +375,10 @@ static void race_occluder_build_track(void){
     race_occluder_track_count=0;
     if(!race_hide_occluders||!race_occluder_pose_valid)return;
     if(race_occluder_block>=0){
-        /* Include the road behind the car as well as ahead. A building the car
-         * is driving through leaves the forward-only window as soon as its
-         * origin passes the player, so it reappeared a few frames later while
-         * the car was still inside it. */
-        int min=race_occluder_block-160,max=race_occluder_block+80;
+        /* With the exact 3D-matched block, 24 blocks (~96 m) behind covers any
+         * building the car is driving through without pulling distant behind
+         * loops into the polyline, and 80 blocks (~320 m) covers the road ahead. */
+        int min=race_occluder_block-24,max=race_occluder_block+80;
         for(unsigned i=0;i<race_culling_road_chunk_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;i++){
             RaceRoadChunk *chunk=&race_culling_road_chunks[i];
             if(!chunk->strip||!chunk->sample_count)continue;
@@ -1896,7 +1940,8 @@ static void race_culling_frame(void){
         race_occluder_pose_valid=race_culling_player_pose(base,race_occluder_pos,race_occluder_fwd);
         if(race_occluder_pose_valid){
             float distance=race_culling_player_distance(base);
-            if(race_culling_block_distance>0.01f)race_occluder_block=(int)(distance/race_culling_block_distance+0.5f);
+            int estimate=race_culling_block_distance>0.01f?(int)(distance/race_culling_block_distance+0.5f):-1;
+            race_occluder_block=race_occluder_locate_block(estimate);
         }
     }
     race_occluder_build_track();

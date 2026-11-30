@@ -1,3 +1,18 @@
+## 2026-11-30 - Locate the occluder road block from 3D chunk positions
+
+- Replace the drifted `distance / average_block_distance` occluder block lookup
+  with `race_occluder_locate_block`, matching 3D distance to captured road
+  samples plus forward tangent alignment (with a tiny distance-estimate
+  tie-breaker).
+- On Vanilla (Gackt), the average-distance estimate had drifted ~300+ blocks
+  (~430 m) ahead of the car, placing the entire occluder polyline off the road
+  the car was driving on and leaving the mid-track pink building unhidden.
+- Narrow the behind-car polyline window back to `block - 24` (~96 m behind)
+  now that `occluder_block` tracks the car accurately.
+- Tests: `test_prop_retention` covers 3D chunk location under 300+ block
+  estimate drift and passes under Wine.
+- QA level: 2. Live replay of the mid-track pink building pending.
+
 ## 2026-11-30 - Hide chunk rails with the road mesh
 
 - `race_culling_force_custom(strip,false)` hid the custom road mesh but returned

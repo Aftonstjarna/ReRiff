@@ -189,6 +189,23 @@ int main(void){
     race_culling_road_chunks[1].end_block=200;
     race_culling_road_chunks[1].sample_count=1;
     race_culling_road_chunks[1].samples[0][0]=0;race_culling_road_chunks[1].samples[0][1]=0;race_culling_road_chunks[1].samples[0][2]=20;
+    /* 3D chunk locator picks the player's physical chunk even when the average
+     * distance estimate has drifted by 300+ blocks, and ignores a reversed loop. */
+    race_occluder_pos[0]=0;race_occluder_pos[1]=0;race_occluder_pos[2]=12;
+    race_occluder_fwd[0]=0;race_occluder_fwd[1]=0;race_occluder_fwd[2]=1;
+    race_culling_road_chunks[0].sample_count=2;
+    race_culling_road_chunks[0].samples[0][0]=0;race_culling_road_chunks[0].samples[0][1]=0;race_culling_road_chunks[0].samples[0][2]=10;
+    race_culling_road_chunks[0].samples[1][0]=0;race_culling_road_chunks[0].samples[1][1]=0;race_culling_road_chunks[0].samples[1][2]=15;
+    race_culling_road_chunks[1].sample_count=2;
+    race_culling_road_chunks[1].samples[0][0]=0;race_culling_road_chunks[1].samples[0][1]=0;race_culling_road_chunks[1].samples[0][2]=400;
+    race_culling_road_chunks[1].samples[1][0]=0;race_culling_road_chunks[1].samples[1][1]=0;race_culling_road_chunks[1].samples[1][2]=420;
+    CHECK(race_occluder_locate_block(450)==0);
+    /* Reset for finish-overshoot fallback test. */
+    race_occluder_pos[0]=0;race_occluder_pos[1]=0;race_occluder_pos[2]=0;
+    race_culling_road_chunks[0].sample_count=1;
+    race_culling_road_chunks[0].samples[0][2]=10;
+    race_culling_road_chunks[1].sample_count=1;
+    race_culling_road_chunks[1].samples[0][2]=20;
     race_occluder_block=5000;
     race_occluder_build_track();
     CHECK(race_occluder_track_count==3);
