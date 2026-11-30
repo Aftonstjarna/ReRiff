@@ -1,3 +1,15 @@
+## 2026-11-30 - Stop culling the playable road and allow overhead occluders
+
+- Gate foreign-road chunk hiding behind `[graphics] hide_foreign_road`,
+  default `false`. A chunk that is actually part of the road ahead was being
+  hidden as a crossing, removing the surface immediately in front of the car.
+- Reject screen occluders only when they are far **below** the road. Overhead
+  bridges and towers were rejected by the symmetric height check and stayed in
+  the track view.
+- Tests: `test_prop_retention` covers overhead hits and below-road rejection;
+  native culling tests pass under Wine.
+- QA level: 2. Live replay of the 1:07 surface and 2:01 overhead cases pending.
+
 ## 2026-11-30 - Accelerate local builds and split the release pipeline
 
 - Add `scripts/dev-install-client.py` for the fast local loop: build only

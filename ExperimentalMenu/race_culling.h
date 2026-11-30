@@ -78,7 +78,7 @@ static RaceRoadChunk race_culling_road_chunks[RACE_ROAD_CHUNK_MAX];
 static unsigned race_culling_road_chunk_count;
 /* Occluder pass: hide scenery/buildings and foreign progress that cross the
  * corridor of the road the car is actually on. */
-static BOOL race_hide_occluders;
+static BOOL race_hide_occluders,race_hide_foreign_road;
 static BOOL race_occluder_pose_valid;
 static float race_occluder_pos[3],race_occluder_fwd[3];
 static int race_occluder_block;
@@ -235,10 +235,10 @@ static BOOL race_occluder_screen_hit(const float *pos,float pad){
         }
         if(!found||best>25.0f)return FALSE;
     }
-    /* A city below an overpass shares the road's screen X but not its height;
-     * without this check the whole skyline was hidden and popped back after
-     * the hold expired. */
-    if(fabsf(pos[1]-road_y)>60.0f)return FALSE;
+    /* A city below an overpass shares the road's screen X but not its height.
+     * Reject only geometry far below the road; overhead bridges and towers
+     * cross the track view from above and must still be hidden. */
+    if(road_y-pos[1]>60.0f)return FALSE;
     /* The road is about 12 m wide; allow one building half-width beyond each
      * edge. The limit uses the building's depth, not the road sample's. */
     float limit=(RACE_TRACK_HALF_WIDTH+8.0f)/(z*scale);
@@ -542,7 +542,10 @@ static BOOL race_chunk_near_player(const RaceRoadChunk *chunk,int block){
     return chunk&&block>=0&&chunk->end_block>block-160&&chunk->start_block<block+160;
 }
 static void race_culling_road_chunks_apply(void){
-    BOOL gate=race_hide_occluders&&race_occluder_pose_valid&&race_occluder_block>=0;
+    /* Hiding a chunk that is actually part of the player's road removes the
+     * surface under the car. Foreign-road hiding is opt-in until a chunk can
+     * be proven non-playable. */
+    BOOL gate=race_hide_foreign_road&&race_hide_occluders&&race_occluder_pose_valid&&race_occluder_block>=0;
     unsigned nearest=~0u;float nearest_distance=1e30f;BOOL current=FALSE;
     if(gate)for(unsigned i=0;i<race_culling_road_chunk_count;i++){
         RaceRoadChunk *chunk=&race_culling_road_chunks[i];
@@ -1013,6 +1016,8 @@ static BOOL install_race_culling(BYTE *base){
     GetPrivateProfileStringW(L"graphics",L"retain_buildings",L"auto",buildings,16,client);
     GetPrivateProfileStringW(L"graphics",L"hide_occluders",L"true",occluders,16,client);
     race_hide_occluders=!_wcsicmp(occluders,L"true")||!_wcsicmp(occluders,L"yes")||!wcscmp(occluders,L"1");
+    GetPrivateProfileStringW(L"graphics",L"hide_foreign_road",L"false",occluders,16,client);
+    race_hide_foreign_road=!_wcsicmp(occluders,L"true")||!_wcsicmp(occluders,L"yes")||!wcscmp(occluders,L"1");
     int render_width=GetPrivateProfileIntW(L"graphics",L"render_width",0,client);
     int render_height=GetPrivateProfileIntW(L"graphics",L"render_height",0,client);
     if(render_width>0&&render_height>0)race_screen_aspect=(float)render_width/(float)render_height;

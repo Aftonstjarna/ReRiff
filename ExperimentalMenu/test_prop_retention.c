@@ -117,13 +117,14 @@ int main(void){
     race_occluder_camera_right[0]=1;race_occluder_camera_right[1]=0;race_occluder_camera_right[2]=0;
     race_occluder_camera_fwd[0]=0;race_occluder_camera_fwd[1]=0;race_occluder_camera_fwd[2]=1;
     race_occluder_camera_fov=90.0f;race_screen_aspect=16.0f/9.0f;
-    float screen_road[3]={0,0,50},screen_side[3]={20,0,50},screen_edge[3]={13,0,50},screen_near_side[3]={10,0,50},screen_behind[3]={0,0,-20},screen_high[3]={0,50,50},screen_below[3]={0,-120,50};
+    float screen_road[3]={0,0,50},screen_side[3]={20,0,50},screen_edge[3]={13,0,50},screen_near_side[3]={10,0,50},screen_behind[3]={0,0,-20},screen_high[3]={0,50,50},screen_overhead[3]={0,150,50},screen_below[3]={0,-120,50};
     CHECK(race_occluder_screen_hit(screen_road,0.0f));
     CHECK(!race_occluder_screen_hit(screen_side,0.0f));
     CHECK(race_occluder_screen_hit(screen_edge,0.0f));
     CHECK(race_occluder_screen_hit(screen_near_side,0.0f));
     CHECK(!race_occluder_screen_hit(screen_behind,0.0f));
     CHECK(race_occluder_screen_hit(screen_high,0.0f));
+    CHECK(race_occluder_screen_hit(screen_overhead,0.0f));
     CHECK(!race_occluder_screen_hit(screen_below,0.0f));
     RaceRoadChunk protected_chunk={0},behind_chunk={0},outside_chunk={0};
     protected_chunk.start_block=100;protected_chunk.end_block=156;
