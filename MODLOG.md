@@ -1,0 +1,80 @@
+# ReRiff change log
+
+Completed work, newest first. One entry per change: what moved, what ran, the QA
+level reached and what is still unverified. QA levels are defined in `AGENTS.md`.
+User-facing release text stays in `RELEASE-NOTES.md`; live state is in
+`STATUS-handoff.md`.
+
+## 2026-11-30 - Adopt project memory, QA levels, behavior gate and compatibility matrix
+
+- Add `STATUS-handoff.md` for live state and this file for completed work.
+- Define QA levels 0-5, the behavior gate and file-ownership lanes in `AGENTS.md`.
+- Add `docs/agents/compatibility.md` and route it from the agent index.
+- Add the component map, lane rules and merge gate to the developer wiki.
+- Checks: `git diff --check`; documentation link review.
+- QA level: 0 (process and documentation only).
+- Playtest: not applicable.
+
+## 2026-11-28 - Protect the current road chunk from the occluder pass (`6a82d0e`)
+
+- Treat any chunk containing the player block as protected, in addition to the
+  nearest chunk and chunks within 2 m.
+- Disable chunk hiding when the average block mapping lands in no chunk, so the
+  surface under the car cannot disappear.
+- Checks: `client-checks` and native tests green at `6a82d0e`.
+- QA level: 2. Playtest pending.
+- Open: the previous run showed `occluders=0/0/3` with a missing road surface and
+  visible buildings.
+
+## 2026-11-28 - Hide occluders that cross the current road (`47b7b0c`)
+
+- Split generated road into 512-vertex chunks and hide chunks whose block progress
+  is far from the player and whose bounds enter the 35 m corridor.
+- Hide type 8/9 blocks and type 13 buildings in the corridor; keep the pass behind
+  `[graphics] hide_occluders`.
+- Checks: `test_prop_retention` corridor, foreign-progress and near helpers.
+- QA level: 2. Playtest showed remaining buildings and a hidden road surface.
+- Open: type 11/12 and props are not covered.
+
+## 2026-11-28 - Give each custom car a unique paint name token (`763a452`)
+
+- Rewrite each custom car's `packName` to `<source>_<car>` and register its text
+  through the native string alias.
+- Keep the composed Common bank in stock order; stop overwriting the shared
+  `alfpack10` token.
+- Checks: `CarComposerSmoke` (unique token per car, stock Common bank unchanged),
+  managed client build.
+- QA level: 3. Garage text not yet confirmed in a playtest.
+
+## 2026-11-28 - Use a Strawberry-style shuffle bag (`7cba8b2`)
+
+- Replace the independent random roll with a Fisher-Yates bag consumed without
+  replacement; refill only after every other track has played and exclude the
+  current track.
+- Reset the bag when the folder or library snapshot changes.
+- Checks: picker search and shuffle native tests, `PickerSearchSmoke`.
+- QA level: 4.
+
+## 2026-11-27 - Restore LB/RB tab switching (`53fceed`)
+
+- Keep LB/RB identity-mapped in the XInput proxy instead of removing them.
+- Show Previous tab and Next tab in the launcher Controller rows and migrate an
+  old `none` binding.
+- Checks: launcher/native checks, controller save and remap tests.
+- QA level: 4.
+
+## 2026-11-26 - Allow readable ranges to cross memory regions (`958ed3b`)
+
+- Walk multiple committed regions in `readable()` so a range across a page
+  boundary is accepted.
+- Checks: Windows-only `test_progression_view` passes under Wine.
+- QA level: 2.
+
+## 2026-11-26 - Convert the release window to world units (`bebbb4b`, `d53248e`, `7a088fa`)
+
+- Scale retention across props, nodes, ramps, buildings and full-track road
+  capture.
+- Convert the block window to world units for barricade and ramp release; keep
+  score-zone rails and type-10 special blocks vanilla.
+- Checks: `test_retention_trim`, `test_prop_retention`, live tier logs at 10/1/5.
+- QA level: 4. Destructible coverage remains track-dependent.

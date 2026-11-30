@@ -1,0 +1,29 @@
+# Feature compatibility and QA
+
+One row per behavior, not per commit. Update the row when the feature's evidence
+changes; keep the test command in `MODLOG.md`. QA levels are defined in
+[`AGENTS.md`](../../AGENTS.md). Level 4 requires a named track, retention tier,
+mod set and date.
+
+| Feature | Game | Mod set | Track / screen | QA | Evidence and open item |
+| --- | --- | --- | --- | --- | --- |
+| Add-on car name alias | 1.2.8 | `sb-patty-5`, `1967-impala-5` | Garage | 4 | PATTY shows its package name; 1967 "Baby" needs a garage check |
+| Per-car paint names | 1.2.8 | `sb-patty-5`, `1967-impala-5` | Garage | 3 | `CarComposerSmoke` proves a unique `<source>_<car>` token; playtest text pending |
+| Stock string bank and menu order | 1.2.8 | All local mods | Garage, menus | 2 | Composed Common bank is byte-identical in `CarComposerSmoke`; no live diff |
+| Visual retention 0-10 | 1.2.8 | All local mods | Custom tracks, tiers 10/1/5 | 4 | Road, props, nodes, ramps and buildings retained; destructible coverage varies by track |
+| Road chunks and occluders | 1.2.8 | All local mods | This Game [No Game No Life], 21,814 m, 5,403 blocks, tier 10 | 2 | Last run `occluders=0/0/3` showed a missing road surface and visible buildings; retest after `6a82d0e` |
+| LB/RB tab switching | 1.2.8 | All local mods | Chart, Recent Tracks | 4 | Previous/Next tab works through the XInput proxy |
+| Shuffle bag | 1.2.8 | All local mods | Song picker | 4 | Consumes a shuffled bag without replacement and excludes the current track |
+| Boost pickups with tall cars | 1.2.8 | `sb-patty-5` | Pickup gate | 2 | PATTY's 5.26 m fitted hull misses the trigger; waiting on the Customs collision-height change |
+| Cross-region `readable()` | 1.2.8 | All local mods | Progression view test | 2 | Windows-only test passes under Wine after walking committed regions |
+
+## Adding a row
+
+- Describe the behavior a player or another component depends on.
+- Use the exact game build and the smallest mod set that reproduces it.
+- Name the track or screen. For a custom track, include its length and block
+  count if the log reports them.
+- Use the highest level actually reached. A test pass with no playtest is level 2
+  or 3, not 4.
+- Put the failing symptom and the next check in the last column. Link the
+  `MODLOG.md` entry when the evidence is a specific change.

@@ -1,0 +1,113 @@
+# ReRiff status handoff
+
+Read this at the start of a session. It is the live state, not a changelog:
+`MODLOG.md` records completed work and `RELEASE-NOTES.md` is the user-facing
+record. Update this file when the objective, a decision, the QA state or the next
+move changes.
+
+## Identity
+
+- Branch: `codex/experimental-livery-merge` (`reriff/experimental-client`).
+- Head: `6a82d0e`, after `1.5.0-beta.8`. No new beta has been generated.
+- Game: Riff Racer 1.2.8, Steam app `351990`.
+- `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
+- Installed native `ReRiff.Notify.dll`: `9b2c2277c134879ade848042ce73a65bd158b04a867a0349a17a92649b363814`.
+- Installed managed `ReRiff.ClientConfig.dll`: `e3c3e4905730f9a569998f5117ca308e8333dffe3cffc84cd36cad17ca5f43ee`.
+- Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
+- Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
+- Local mod set: `1967-impala-5`, `police-kot`,
+  `pulse-arctic-anime-girl-red-pixli`, `sb-patty-5`, `noto-cjk-font`,
+  `noto-latin-font`, `reriff-assets`, plus `car-slots.ini`.
+
+## Objective
+
+Close the road-occluder regression before any new beta. The last playtest on
+"This Game [No Game No Life]" (Eddie Van Der Meer cover, 21,814 m, 5,403 blocks)
+reported `occluders=0/0/3`: three road chunks were hidden, the road surface under
+the car disappeared, and intersecting buildings stayed visible. The latest commit
+protects the player/nearest chunk; it has not been playtested.
+
+## Decisions
+
+- Keep the composed Common string count and order stock. Resolve add-on car names
+  and per-car paint text through native synthetic string aliases.
+- Give every custom car a unique paint token, `<source>_<car>`. Do not overwrite a
+  stock token such as `alfpack10`.
+- Use Strawberry's shuffle-all rule: Fisher-Yates bag, no replacement, refill
+  after every other track, exclude the current track.
+- Express retention windows in world units after the track capture is known.
+  Scale the tier across props, nodes, ramps, buildings and road capture.
+- Keep occluders on by default (`[graphics] hide_occluders=true`) and always
+  protect the current and nearest road chunk. This is a progress/corridor
+  heuristic, not screen-space line of sight.
+- Keep LB/RB identity-mapped and expose Previous tab / Next tab in the launcher.
+  Migrate old `none` bindings.
+- Make `readable()` walk multiple committed regions so a valid range crossing a
+  page boundary is accepted.
+- Treat `mods/` and mod packages as read-only. Send export or collision changes
+  to RiffRacer-Customs.
+
+## QA state
+
+| Area | Level | Evidence | Open |
+| --- | --- | --- | --- |
+| Native and managed builds | 2 | `6a82d0e` client-checks and native tests green; `test_progression_view` passes under Wine | Re-run after the next native change |
+| Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
+| Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |
+| Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
+| Occluder pass | 2 | Corridor/foreign/current-chunk helpers pass in `test_prop_retention` | Last playtest showed a missing road surface and visible buildings |
+| LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
+| Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
+| Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
+| Cross-region `readable()` | 2 | Windows-only progression test passes under Wine | None |
+
+QA levels are defined in `AGENTS.md`. A level-1 or level-2 pass does not close a
+visual or gameplay bug.
+
+## Adopted workflow
+
+- `STATUS-handoff.md` (this file) and `MODLOG.md` hold project memory.
+- QA levels and the behavior gate are in `AGENTS.md`; the compatibility matrix
+  is in `docs/agents/compatibility.md`.
+- Parallel work uses file-ownership lanes and one merge gate; the procedure is in
+  `AGENTS.md` and the developer wiki.
+- Dev inspect bridge: phased, not built yet. Phase 1 is a read-only culling and
+  paint state dump; phase 2 adds scripted XInput events; phase 3 adds automated
+  assertions after a replay. It must stay development-only and off by default.
+
+## Next move
+
+1. Rebuild, install and retest the same track. Capture
+   `occluders=<buildings>/<foreign blocks>/<chunks>`, `Culling strip type=...`
+   and `Track prewarm: manager=... chunks=...` from
+   `logs/ReRiff-game.log`.
+2. If buildings remain, identify their strip type and position. Type 11/12 and
+   props are not currently covered by the building pass.
+3. If chunks still disappear, set `[graphics] hide_occluders=false` for an A/B
+   run and check whether the player block lands in a chunk.
+4. After the visual bug closes, implement inspect-bridge phase 1 so the next
+   regression has an automated assertion instead of a screenshot.
+
+## Risks and limits
+
+- The occluder pass is a heuristic. It can hide a visible road section on a
+  switchback and cannot cover props or types it does not classify.
+- The road-chunk splitter assumes the captured mesh covers the whole track. A
+  short preview track must not leave its chunks in place for a full race.
+- Paint aliases live in the native string manager; the managed composer only
+  supplies text and tokens.
+- Tall custom collision hulls change pickup trigger dimensions. Do not hide that
+  by widening the pickup gate.
+
+## Relevant files
+
+- `ExperimentalMenu/race_culling.h`: retention tiers, road chunks, occluders.
+- `ExperimentalMenu/string_alias.h`: car and paint-token aliases.
+- `ClientConfig/CarModComposer.cs`: paint token rewrite and car composition.
+- `ClientConfig/CarModStrings.cs`: paint aliases and localization banks.
+- `ClientConfig/NativePickerSearch.cs`: shuffle bag.
+- `NativeLauncher/xinput_proxy.c`: LB/RB mapping and controller remap.
+- `NativeLauncher/controls.h`: Previous/Next tab rows.
+- `ClientConfig/Tests/CarComposerSmoke.cs`: paint-token regression.
+- `ExperimentalMenu/test_prop_retention.c`: retention and occluder helpers.
+- `RELEASE-NOTES.md`: beta.8 notes and post-beta.8 fixes.

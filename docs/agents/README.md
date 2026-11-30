@@ -33,6 +33,9 @@ Research notes live in the wiki [Research notes](https://github.com/Aftonstjarna
 | Proton and runtime tests | [Proton runtime tests](https://github.com/Aftonstjarna/ReRiff/wiki/Proton-runtime-tests) |
 | Troubleshooting | [Troubleshooting](https://github.com/Aftonstjarna/ReRiff/wiki/Troubleshooting) |
 | Audio analysis and M4A | [Audio analysis and M4A](https://github.com/Aftonstjarna/ReRiff/wiki/Audio-analysis-and-M4A) |
+| Live objective, decisions and next move | [`STATUS-handoff.md`](../../STATUS-handoff.md) |
+| Completed change, tests and QA level | [`MODLOG.md`](../../MODLOG.md) |
+| Feature compatibility, track and mod set | [`compatibility.md`](compatibility.md) |
 
 Link to authoritative code, scripts and configuration instead of duplicating
 their details. A new page needs a durable purpose beyond recording the current
@@ -66,6 +69,43 @@ a repository Markdown file.
 Shared-format changes must update every consumer in the same coordinated change.
 Do not leave a client-only or server-only half behind.
 
+## QA levels
+
+A passing build is evidence, not proof. Name the level a change reached, and do
+not describe a lower level as "works".
+
+| Level | Evidence |
+| --- | --- |
+| 0 | Review only; no build or execution |
+| 1 | Affected unit, native or managed test passes |
+| 2 | Component build passes; affected native test also passes under Wine |
+| 3 | Automated in-game check passes (state assertion or scripted input) |
+| 4 | Live playtest on a named track, retention tier and mod set |
+| 5 | Clean install, update and rollback check |
+
+Visual, audio and "feel" behavior requires level 4. Record the level and the
+command in `MODLOG.md`; record the track, tier and mod set in
+[`compatibility.md`](compatibility.md). A level-1 or level-2 pass does not close
+a visual or gameplay bug.
+
+## Behavior gate
+
+Before merging a client change, confirm the invariants it can affect:
+
+- The composed Common string count and order stay stock; stock menu labels and
+  paint names read the same.
+- Every custom car has a unique paint token and its text resolves.
+- The player's current road chunk and block progress are never hidden by
+  retention or the occluder pass.
+- Stock cars, vanilla culling, score-zone rails and type-10 special blocks keep
+  vanilla behavior.
+- Saves and ghosts load; mod packages stay read-only.
+- Every visual experiment has an A/B switch and a trace line that reports what it
+  did.
+- Patch sites validate expected original bytes and fail closed with a named
+  refusal.
+- Startup reports the applied patches or the specific refusal.
+
 ## Validation matrix
 
 Run the checks that cover the change. CI is authoritative; use the matching
@@ -73,6 +113,7 @@ workflow for the full list. For local work, start with the subset below.
 
 | Change | Required checks |
 | --- | --- |
+| Any client behavior change | Run the behavior gate above; record the QA level in `MODLOG.md` and the track/mod context in `compatibility.md` |
 | `ExperimentalMenu/` native client | Build with `scripts/build-windows-launcher.py --component client`; compile the relevant `ExperimentalMenu/test_*.c`; run the affected native regression under Wine; run `NativeLauncher/test_lastfm.c` when the change touches shared launcher headers |
 | `ClientConfig/`, `Managed/`, `NewsHeaders/`, `Patcher/` | Build with `scripts/build-client-config.py`; build the affected `ClientConfig/Tests/*.csproj` smoke project; run it |
 | `NativeLauncher/` UI, installer, updater, runtime | Build with `--component launcher`; build and run the affected `NativeLauncher/test_*.c`; run `scripts/test_client_update.py`, `scripts/test-linux-installer.py` or `scripts/test_native_client.py` when their paths change |
@@ -91,6 +132,14 @@ been run, and do not describe an inference as a measurement.
 - Use one Git worktree per component when work can proceed in parallel. The
   workflow details are in the
   [developer workflow guide](https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Component-workflows).
+- A worktree isolates a branch, not two agents editing the same file. When one
+  component is split between lanes, name the owning lane for every shared file
+  (`race_culling.h`, `string_alias.h`, `CarModComposer.cs`, `RELEASE-NOTES.md`)
+  before work starts. One lane owns a shared file at a time.
+- Merge in dependency order: shared format, producer, consumer, then docs. Merge
+  one lane at a time, rerun the affected checks after each merge, and let the
+  integration owner run the behavior gate on the merged tree. A lane's green
+  tests are not the merge gate.
 - Keep `build/`, `dist/`, backups, game logs, downloaded tools, profiling dumps
   and local captures out of the tracked tree.
 - Check free storage before large builds, captures or model/tool downloads.
