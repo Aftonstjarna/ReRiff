@@ -95,6 +95,7 @@ static unsigned race_occluder_held_until[RACE_OCCLUDER_HOLD_MAX];
 static unsigned race_occluder_held_count;
 static BOOL race_culling_player_pose(BYTE *base,float *pos,float *fwd);
 static float race_culling_player_distance(BYTE *base);
+static BOOL race_occluder_sample_valid(const float *p);
 /* Side type-6 strips reuse the original sign tick at a shifted pace time.
  * Each one adds a forward window of scrolling base/glow signs without
  * touching the original strip's +268/+300 arrays or its destructor. */
@@ -315,6 +316,7 @@ static void race_occluder_build_track(void){
             if(!chunk->strip||!chunk->sample_count)continue;
             if(chunk->end_block<min||chunk->start_block>max)continue;
             for(unsigned s=0;s<chunk->sample_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;s++){
+                if(!race_occluder_sample_valid(chunk->samples[s]))continue;
                 memcpy(race_occluder_track[race_occluder_track_count++],chunk->samples[s],sizeof(float)*3);
             }
         }
@@ -336,6 +338,7 @@ static void race_occluder_build_track(void){
                 RaceRoadChunk *chunk=&race_culling_road_chunks[i];
                 if(!chunk->strip||!chunk->sample_count)continue;
                 for(unsigned s=0;s<chunk->sample_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;s++){
+                    if(!race_occluder_sample_valid(chunk->samples[s]))continue;
                     memcpy(race_occluder_track[race_occluder_track_count++],chunk->samples[s],sizeof(float)*3);
                 }
             }
@@ -524,6 +527,14 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
     }
     char detail[180];snprintf(detail,sizeof(detail),"Road chunks built: range=%d..%d total_blocks=%d added=%u all=%u.",
         vertex_start,vertex_end,master_total,added,race_culling_road_chunk_count);log_line(detail);
+}
+/* A captured chunk can contain zero padding vertices. A zero sample would
+ * sit at the world origin and poison every distance/interpolation test, so
+ * never let one into the occluder polyline. */
+static BOOL race_occluder_sample_valid(const float *p){
+    if(!p)return FALSE;
+    if(!isfinite(p[0])||!isfinite(p[1])||!isfinite(p[2]))return FALSE;
+    return fabsf(p[0])+fabsf(p[1])+fabsf(p[2])>0.01f;
 }
 /* The road segment used to build the occluder polyline must never be hidden:
  * it is the surface under and immediately ahead of the car. */

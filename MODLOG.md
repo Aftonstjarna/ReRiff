@@ -1,3 +1,17 @@
+## 2026-11-30 - Reject zero-padding road samples from the occluder polyline
+
+- The new `Occluder xyz` trace exposed `road_last=(0,0,0)`: a captured chunk
+  contained zero padding vertices, so the road polyline ran back to the world
+  origin. That bogus segment broke the building hit test as the car approached
+  and let the obstruction reappear.
+- Skip non-finite and all-zero chunk samples in both the normal window and the
+  finish fallback. A chunk with no valid samples no longer contributes.
+- The same trace confirms the live axis convention: player and road Y change
+  with elevation while X/Z stay horizontal (Y-up world space).
+- Tests: `test_prop_retention` covers zero-sample rejection; native culling
+  tests pass under Wine.
+- QA level: 2. Live replay with the filtered polyline pending.
+
 ## 2026-11-30 - Keep occluders hidden while the car is inside them
 
 - Build the occluder road polyline from 160 blocks behind the car to 80 ahead,

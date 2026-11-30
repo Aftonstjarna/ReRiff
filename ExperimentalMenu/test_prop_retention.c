@@ -129,6 +129,9 @@ int main(void){
     protected_chunk.start_block=100;protected_chunk.end_block=156;
     behind_chunk.start_block=0;behind_chunk.end_block=56;
     outside_chunk.start_block=400;outside_chunk.end_block=456;
+    float zero_sample[3]={0,0,0},good_sample[3]={1,2,3};
+    CHECK(!race_occluder_sample_valid(zero_sample));
+    CHECK(race_occluder_sample_valid(good_sample));
     CHECK(race_chunk_near_player(&protected_chunk,60));
     CHECK(race_chunk_near_player(&protected_chunk,120));
     CHECK(race_chunk_near_player(&behind_chunk,200));
