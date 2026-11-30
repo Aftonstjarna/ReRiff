@@ -5,6 +5,14 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Send the admin token in the container recreation test
+
+- `docs/tests/test_container.py` now starts the container with
+  `RERIFF_ADMIN_TOKEN` and sends the admin header, matching the new
+  non-loopback admin gate.
+- Checks: syntax compile; covered by the container workflow.
+- QA level: 1.
+
 ## 2026-11-30 - Keep trace logging from turning admin denials into 500s
 
 - `trace-server.py` now leaves the response untouched when an earlier

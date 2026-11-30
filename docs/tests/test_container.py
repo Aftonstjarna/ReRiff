@@ -22,17 +22,19 @@ def main():
     def engine(*command):
         return subprocess.check_output([args.engine, *command], text=True).strip()
 
-    def request(path, method='GET', data=None, mime='application/json'):
+    def request(path, method='GET', data=None, mime='application/json', headers=None):
         if isinstance(data, dict):
             data = json.dumps(data).encode()
-        req = urllib.request.Request(base+path, data=data, method=method, headers={'Content-Type': mime})
+        headers = dict({'Content-Type': mime}, **(headers or {}))
+        req = urllib.request.Request(base+path, data=data, method=method, headers=headers)
         with opener.open(req, timeout=5) as response:
             return response.status, response.read()
 
     def start():
         engine('run', '-d', '--name', name, '--read-only', '--tmpfs', '/tmp',
                '--cap-drop=all', '--security-opt=no-new-privileges',
-               '-p', '127.0.0.1::5144', '-v', volume+':/data', args.image)
+               '-p', '127.0.0.1::5144', '-v', volume+':/data',
+               '-e', 'RERIFF_ADMIN_TOKEN=container-admin', args.image)
         port = engine('port', name, '5144/tcp').splitlines()[0].rsplit(':', 1)[1]
         return 'http://127.0.0.1:'+port
 
@@ -53,7 +55,7 @@ def main():
         ready()
         assert engine('exec', name, 'id', '-u') == '10001'
         engine('exec', name, 'python', '/app/docker/healthcheck.py')
-        assert request('/admin')[0] == 200
+        assert request('/admin', headers={'X-ReRiff-Admin-Token': 'container-admin'})[0] == 200
         environment = dict(os.environ, RIFFAPI_TEST_URL=base)
         tests = Path(__file__).resolve().parent
         for suite in ('test_api.py', 'test_auth.py', 'test_ops.py'):
