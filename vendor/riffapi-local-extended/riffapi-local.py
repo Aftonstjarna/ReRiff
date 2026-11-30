@@ -25,6 +25,7 @@ import hmac
 import importlib.util
 import json
 import os
+from pathlib import Path
 import secrets
 import re
 import string
@@ -34,7 +35,7 @@ import urllib.parse
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 app = Flask(__name__)
-app.config.setdefault('MAX_CONTENT_LENGTH', 16 * 1024 * 1024)
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("RERIFF_DATA_DIR") or os.environ.get("RIFFAPI_DATA_DIR") or os.path.join(BASE_DIR, "data")
@@ -105,7 +106,7 @@ def safe_name(name):
     name = str(name).replace("\\", "/").rsplit("/", 1)[-1]
     name = re.sub(r"[^A-Za-z0-9._\-]", "_", name)
     if not name or name in (".", "..") or name.startswith("."):
-        return "_"
+        raise InvalidName("invalid path component")
     return name
 
 
@@ -118,11 +119,11 @@ def safe_component(name):
 
 
 def safe_path(root, name):
-    root_real = os.path.realpath(root)
-    path = os.path.realpath(os.path.join(root_real, name))
-    if os.path.commonpath([root_real, path]) != root_real:
-        raise InvalidName("path escapes storage root")
-    return path
+    root_path = Path(root)
+    candidate = root_path / name
+    if candidate.is_symlink() or not candidate.resolve().is_relative_to(root_path.resolve()):
+        raise InvalidName("invalid storage path")
+    return str(candidate)
 
 
 def class_dir(cls):
@@ -147,8 +148,11 @@ def load_all_objects(cls):
         if not fn.endswith(".json"):
             continue
         try:
-            with open(os.path.join(d, fn), "r", encoding="utf-8") as f:
+            path = safe_path(d, fn)
+            with open(path, "r", encoding="utf-8") as f:
                 objs.append(json.load(f))
+        except InvalidName:
+            raise
         except Exception:
             pass
     return objs
@@ -381,14 +385,11 @@ def include_pointers(obj, include_param):
             ref_cls = value.get("className")
             ref_id = value.get("objectId")
             if ref_cls and ref_id:
-                try:
-                    path = object_path(ref_cls, ref_id)
-                except InvalidName:
-                    continue
+                path = object_path(ref_cls, ref_id)
                 if os.path.isfile(path):
                     try:
                         with open(path, "r", encoding="utf-8") as f:
-                            out[field] = json.load(f)
+                            out[field] = redact_object(ref_cls, json.load(f))
                     except Exception:
                         pass
     return out
@@ -474,25 +475,8 @@ def merge_update(obj, updates):
 def _log_request():
     if not TRACE_ENABLED:
         return
-    body = request.get_data(cache=True)
-    try:
-        body_text = body.decode("utf-8") if body else ""
-    except UnicodeDecodeError:
-        body_text = "<%d binary bytes> %s" % (len(body), body[:48].hex())
-    if len(body_text) > 4000:
-        body_text = body_text[:4000] + "...(truncated)"
-    qs = request.query_string.decode("utf-8", "replace")
-    log_line("")
-    log_line("%s %s%s" % (request.method, request.path, ("?" + qs) if qs else ""))
-    log_line("  from %s | AppId=%r WindowsKey=%r SessionToken=%r" % (
-        request.remote_addr,
-        request.headers.get("X-Parse-Application-Id"),
-        request.headers.get("X-Parse-Windows-Key"),
-        "[redacted]",
-    ))
-    sensitive = request.path.startswith("/login") or "_User" in request.path
-    if body_text and not sensitive:
-        log_line("  body: %s" % body_text)
+    # Request URLs, headers and bodies can contain credentials at any route.
+    log_line("%s %s" % (request.method, request.path))
 
 
 @app.after_request
@@ -821,7 +805,7 @@ def batch():
         except LookupError as ex:
             results.append({"error": {"code": 101, "error": str(ex)}})
         except InvalidName as ex:
-            results.append({"error": {"code": 107, "error": str(ex)}})
+            return error_response(400, 107, str(ex))
         except Exception as ex:
             results.append({"error": {"code": 1, "error": "Internal error: %s" % ex}})
     return jsonify(results)
@@ -1029,7 +1013,7 @@ def admin_create_object(cls):
         return error_response(400, 107, str(ex))
     ts = now_iso()
     with STORAGE_LOCK:
-        object_id = safe_name(body.get("objectId") or gen_object_id())
+        object_id = safe_component(body.get("objectId") or gen_object_id())
         if os.path.isfile(object_path(cls, object_id)):
             return error_response(400, 107, "objectId already exists: %s" % object_id)
         obj = {}

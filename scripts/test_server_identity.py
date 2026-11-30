@@ -108,6 +108,9 @@ class ServerIdentityTests(unittest.TestCase):
                                      content_type='application/octet-stream')
                 self.assertEqual(upload.json['url'], 'https://reriff.example.net/files/logging-test.bin')
                 self.assertEqual(logs.exists(), enabled)
+                if enabled:
+                    app.config['MAX_CONTENT_LENGTH'] = 64
+                    self.assertEqual(client.post('/files/large', data=b'x' * 128).status_code, 413)
 
 
     def _backend(self):
@@ -130,6 +133,7 @@ class ServerIdentityTests(unittest.TestCase):
         response = client.post('/batch', json={'requests': [
             {'method': 'GET', 'path': '/classes/Score'} for _ in range(101)]})
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(backend.app.config['MAX_CONTENT_LENGTH'], 16 * 1024 * 1024)
         previous = backend.app.config['MAX_CONTENT_LENGTH']
         try:
             backend.app.config['MAX_CONTENT_LENGTH'] = 64
@@ -158,6 +162,10 @@ class ServerIdentityTests(unittest.TestCase):
             text = response.get_data(as_text=True)
             for field in backend.SECRET_USER_FIELDS:
                 self.assertNotIn(field, text)
+        client.post('/classes/Ref', json={'user': {'__type': 'Pointer', 'className': '_User', 'objectId': stored['objectId']}})
+        included = client.get('/classes/Ref?include=user').get_data(as_text=True)
+        for field in backend.SECRET_USER_FIELDS:
+            self.assertNotIn(field, included)
         self.assertEqual(client.get('/login?username=alice&password=wrong').status_code, 403)
         second = client.get('/login?username=alice&password=secret').json['sessionToken']
         self.assertEqual(client.post('/logout', headers={'X-Parse-Session-Token': second}).status_code, 200)
@@ -166,17 +174,23 @@ class ServerIdentityTests(unittest.TestCase):
     def test_path_traversal_is_rejected(self):
         backend = self._backend()
         client = backend.app.test_client()
-        self.assertEqual(backend.safe_name('..'), '_')
+        with self.assertRaises(backend.InvalidName):
+            backend.safe_name('..')
         response = client.post('/batch', json={'requests': [
             {'method': 'GET', 'path': '/classes/../song-catalog'}]})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('error', response.json[0])
+        self.assertEqual(response.status_code, 400)
         self.assertGreaterEqual(client.get('/classes/..').status_code, 400)
         self.assertGreaterEqual(client.post('/files/..%2F..%2Fserver-id', data=b'x').status_code, 400)
         outside = self.data / 'outside.json'
         outside.write_text('{}')
         (self.data / 'files/link.ghost').symlink_to(outside)
         self.assertGreaterEqual(client.get('/files/link.ghost').status_code, 400)
+        (self.data / 'files/internal.ghost').symlink_to(self.data / 'files/track.bin')
+        self.assertEqual(client.get('/files/internal.ghost').status_code, 400)
+        client.post('/classes/Ref', json={'target': {'__type': 'Pointer', 'className': '..', 'objectId': 'song-catalog'}})
+        self.assertEqual(client.get('/classes/Ref?include=target').status_code, 400)
+        (self.data / 'classes/Link').symlink_to(self.data / 'classes/FileData', target_is_directory=True)
+        self.assertEqual(client.get('/classes/Link').status_code, 400)
         response = client.post('/batch', json={'requests': [
             {'method': 'POST', 'path': '/classes/SecurityTest', 'body': {'A': 1}}]})
         self.assertIn('success', response.json[0])
