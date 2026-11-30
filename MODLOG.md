@@ -24,8 +24,10 @@
 - Cache the pinned Zig/Python tools, pip, NuGet, Zig object caches, font packs,
   Windows wheels and AppImage Docker layers between runs.
 - Skip re-extracting an already cached Zig toolchain.
-- Validation: YAML parse and `actionlint` pass; `workflow_dispatch` with
-  `publish=false` pending.
+- Validation: `workflow_dispatch` with `publish=false` completed successfully
+  in 7m32s wall time (package job 94s) versus 13m52s before. The first run used
+  cold caches; client-checks still dominated at 5m49s including the release
+  artifacts.
 - QA level: 1.
 
 ## 2026-11-30 - Reject zero-padding road samples from the occluder polyline
