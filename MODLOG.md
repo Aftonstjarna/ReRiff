@@ -5,6 +5,24 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Make the screen corridor perspective-correct
+
+- The fixed 12% screen corridor hid 39-46 buildings per trace sample and made
+  side objects pop back after the 2 s hold, even though the obstruction was
+  hidden correctly.
+- Replace the fixed NDC width with a depth-aware limit: road half-width plus
+  8 m at the road point's depth. A distant side object now gets a much narrower
+  horizontal tolerance; near blockers keep a wider one. The hysteresis pad is
+  reduced to 0.02 NDC.
+- The 2 s hold remains for real hits.
+- Checks: `test_prop_retention` covers screen-side, screen-edge with hysteresis,
+  high-object and hold cases; native client builds. Installed
+  `4399a186cf5a97f01e9fd7758344092c4f4d01a63e3adfe2911a1e9b1ae29edc`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+- Open: if side pop-in remains, compare with `hide_occluders=false` to separate
+  the occluder from retention. If the obstruction stops hiding, widen the
+  +8 m object margin, not the fixed NDC corridor.
+
 ## 2026-11-30 - Narrow the screen corridor and hold occluders
 
 - The screen-space corridor was too wide horizontally: it hid many roadside

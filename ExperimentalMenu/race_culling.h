@@ -200,7 +200,11 @@ static BOOL race_occluder_screen_hit(const float *pos,float pad){
         float depth=ex*race_occluder_camera_fwd[0]+ey*race_occluder_camera_fwd[1]+ez*race_occluder_camera_fwd[2];
         if(depth<1.0f||depth<z-5.0f)continue;
         float tx=(ex*race_occluder_camera_right[0]+ey*race_occluder_camera_right[1]+ez*race_occluder_camera_right[2])/(depth*tan_half*race_screen_aspect);
-        if(fabsf(sx-tx)<=0.12f+pad)return TRUE;
+        /* The road is about 12 m wide; allow one building half-width beyond
+         * each edge. This is a perspective corridor, so a distant side object
+         * gets a much narrower tolerance than a near one. */
+        float limit=(RACE_TRACK_HALF_WIDTH+8.0f)/(depth*tan_half*race_screen_aspect);
+        if(fabsf(sx-tx)<=limit+pad)return TRUE;
     }
     return FALSE;
 }
@@ -347,7 +351,7 @@ static void race_culling_building_occluders(BYTE *strip){
         if(!visual||!readable(visual,132))continue;
         float *pos=(float *)((BYTE *)visual+76);
         float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-        BOOL hit=race_occluder_track_hit(pos,3.0f,pad,60.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.08f:0.0f);
+        BOOL hit=race_occluder_track_hit(pos,3.0f,pad,60.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.02f:0.0f);
         BOOL held=race_occluder_held(visual,race_culling_frames);
         if(hit)race_occluder_hold(visual,race_culling_frames);
         if(hit||held)race_culling_hide_visual(visual,TRUE);
@@ -1699,7 +1703,7 @@ static void race_culling_strips(BYTE *base){
             BOOL hide=FALSE;
             if(building_visual){
                 float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=race_occluder_track_hit(visual_pos,3.0f,pad,60.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.08f:0.0f);
+                hide=race_occluder_track_hit(visual_pos,3.0f,pad,60.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.02f:0.0f);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
                 hide=race_occluder_track_hit(visual_pos,2.0f,pad,40.0f);

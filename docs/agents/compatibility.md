@@ -13,7 +13,7 @@ mod set and date.
 | Visual retention 0-10 | 1.2.8 | All local mods | Custom tracks, tiers 10/1/5 | 4 | Road, props, nodes, ramps and buildings retained; destructible coverage varies by track |
 | Road chunks and occluders | 1.2.8 | All local mods | This Game (21,814 m); Hanataba No Kimi (22,713 m, 4,930 blocks), tier 10 | 4 | Track-crossing pass removes roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples; one small finish intersection remains outside the band |
 | Occluder at track finish | 1.2.8 | All local mods | Gackt - Vanilla (reported) | 2 | `track_points` fell from 24 to 8 to 4 at the finish; nearest-chunk fallback and `occluder_block` trace are in `9260ff9...` |
-| Close building overhang | 1.2.8 | All local mods | Gackt - Vanilla (middle) | 2 | Screen corridor narrowed to 12%, vertical band 60 m, 2 s hold, radius 3 m; installed `8580b5a...`; retest pending |
+| Close building overhang | 1.2.8 | All local mods | Gackt - Vanilla (middle) | 2 | Fixed 12% corridor hid 39-46 buildings; perspective corridor (road width + 8 m at depth), 2 s hold; installed `4399a18...`; obstruction hides well, side pop-in retest pending |
 | LB/RB tab switching | 1.2.8 | All local mods | Chart, Recent Tracks | 4 | Previous/Next tab works through the XInput proxy |
 | Shuffle bag | 1.2.8 | All local mods | Song picker | 4 | Consumes a shuffled bag without replacement and excludes the current track |
 | Boost pickups with tall cars | 1.2.8 | `sb-patty-5` | Pickup gate | 2 | PATTY's 5.26 m fitted hull misses the trigger; waiting on the Customs collision-height change |
