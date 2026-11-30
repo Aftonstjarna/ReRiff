@@ -5,6 +5,25 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Align the client default balance with the server
+
+- Promote the interval discount policy from the local `singleplayer.ini` to the
+  client default: 20% at level 10, then five percentage points every five levels,
+  capped at 50%. The packaged server `balance.json` already used these values.
+- Keep `discount_mode=legacy` selectable with the original 10/20/30 milestones.
+  `ProgressionRewards.DefaultDiscount` now matches the interval default.
+- Update `README.md` and the progression wiki page so the interval policy is the
+  documented default rather than a custom example.
+- Checks: `ProgressionLevelsSmoke` (3,643 checks) and `ProgressionRewardsSmoke`
+  pass in a net8 harness; `Progression/test_balance.py` passes 15 tests and
+  confirms the server defaults and fixture still match; managed client builds.
+  Installed `ReRiff.ClientConfig.dll`
+  `ff2e73deb5e53ba766740bea6122c907ab089bcc40ffc040b944f37ffe055573`.
+- Build note: host .NET 8 with OpenSSL 4 rejects SHA-1 strong-name signing. The
+  managed build was signed with the .NET 6 SDK container on OpenSSL 1.1.1; use
+  the release CI or that container for future local managed builds.
+- QA level: 2. Existing local `singleplayer.ini` already has the same values.
+
 ## 2026-11-30 - Widen the occluder band for close buildings
 
 - A medium type 8/9 obstruction remained mid-track on Gackt - Vanilla with

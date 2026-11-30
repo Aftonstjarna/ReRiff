@@ -13,7 +13,7 @@ move changes.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
 - Installed native `ReRiff.Notify.dll`: `c2d46e89a267127cfdf09986153a6a62e068bf86c130469221cf65fecdf1ad25` (near-building band and car-start polyline; previous `88ef463...`, `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
-- Installed managed `ReRiff.ClientConfig.dll`: `e3c3e4905730f9a569998f5117ca308e8333dffe3cffc84cd36cad17ca5f43ee`.
+- Installed managed `ReRiff.ClientConfig.dll`: `ff2e73deb5e53ba766740bea6122c907ab089bcc40ffc040b944f37ffe055573` (interval default policy; previous `e3c3...` saved at `/tmp/opencode/ReRiff.ClientConfig.dll.pre-progression`).
 - Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
 - Local mod set: `1967-impala-5`, `police-kot`,
@@ -33,6 +33,14 @@ installed build widens the band for buildings within 100 m (up to 22 m at the
 car) and starts the track polyline at the car, so a near side object is measured
 against the view line rather than the next chunk sample. The finish fallback
 from the previous build remains. It needs a playtest on the reported track.
+
+## Progression defaults
+
+The client default balance now matches the packaged server: interval discounts,
+20% at level 10, plus five points every five levels, capped at 50%; legacy mode
+remains selectable. The local `singleplayer.ini` already had these values, so no
+save or profile changed. `README.md` and the progression wiki page now document
+the interval policy as the default rather than a custom example.
 
 ## Decisions
 
@@ -71,6 +79,7 @@ from the previous build remains. It needs a playtest on the reported track.
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
 | Cross-region `readable()` | 2 | Windows-only progression test passes under Wine | None |
+| Progression defaults | 2 | Client default interval 20/5/0.05/50; server `balance.json` already matched; `ProgressionLevelsSmoke`, `ProgressionRewardsSmoke` and 15 `test_balance.py` cases pass; installed `ff2e73d...` | Existing local INI already matches; no playtest needed for the default |
 
 QA levels are defined in `AGENTS.md`. A level-1 or level-2 pass does not close a
 visual or gameplay bug.
