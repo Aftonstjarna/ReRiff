@@ -125,11 +125,13 @@ int main(void){
     CHECK(!race_occluder_screen_hit(screen_behind,0.0f));
     CHECK(race_occluder_screen_hit(screen_high,0.0f));
     CHECK(!race_occluder_screen_hit(screen_below,0.0f));
-    RaceRoadChunk protected_chunk={0},outside_chunk={0};
+    RaceRoadChunk protected_chunk={0},behind_chunk={0},outside_chunk={0};
     protected_chunk.start_block=100;protected_chunk.end_block=156;
+    behind_chunk.start_block=0;behind_chunk.end_block=56;
     outside_chunk.start_block=400;outside_chunk.end_block=456;
     CHECK(race_chunk_near_player(&protected_chunk,60));
     CHECK(race_chunk_near_player(&protected_chunk,120));
+    CHECK(race_chunk_near_player(&behind_chunk,200));
     CHECK(!race_chunk_near_player(&outside_chunk,60));
     CHECK(!race_chunk_near_player(&protected_chunk,-1));
     race_occluder_clear();

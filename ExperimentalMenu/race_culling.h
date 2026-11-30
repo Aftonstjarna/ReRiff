@@ -66,7 +66,7 @@ typedef void (__cdecl *RaceCullingOperatorDelete)(void *);
 /* Road samples used by the occluder test. The road is about 12 m wide, so a
  * point within this half-width (plus the object's radius) is on the track. */
 #define RACE_TRACK_HALF_WIDTH 6.0f
-#define RACE_TRACK_POINT_MAX 96
+#define RACE_TRACK_POINT_MAX 160
 typedef struct {BYTE *strip;int start_block,end_block;float lo[3],hi[3];float samples[RACE_ROAD_CHUNK_SAMPLES][3];unsigned sample_count;} RaceRoadChunk;
 static RaceCullingStripCtor race_culling_strip_ctor;
 static RaceCullingSetCollision race_culling_set_collision;
@@ -305,7 +305,11 @@ static void race_occluder_build_track(void){
     race_occluder_track_count=0;
     if(!race_hide_occluders||!race_occluder_pose_valid)return;
     if(race_occluder_block>=0){
-        int min=race_occluder_block-4,max=race_occluder_block+80;
+        /* Include the road behind the car as well as ahead. A building the car
+         * is driving through leaves the forward-only window as soon as its
+         * origin passes the player, so it reappeared a few frames later while
+         * the car was still inside it. */
+        int min=race_occluder_block-160,max=race_occluder_block+80;
         for(unsigned i=0;i<race_culling_road_chunk_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX;i++){
             RaceRoadChunk *chunk=&race_culling_road_chunks[i];
             if(!chunk->strip||!chunk->sample_count)continue;
@@ -318,6 +322,7 @@ static void race_occluder_build_track(void){
          * the window can miss every chunk. Fall back to the nearest chunks by
          * block distance, not a straight line: the final road may still curve. */
         if(!race_occluder_track_count){
+            BOOL fallback=TRUE;
             unsigned best=0;int best_gap=0x7fffffff;
             for(unsigned i=0;i<race_culling_road_chunk_count;i++){
                 RaceRoadChunk *chunk=&race_culling_road_chunks[i];
@@ -334,26 +339,28 @@ static void race_occluder_build_track(void){
                     memcpy(race_occluder_track[race_occluder_track_count++],chunk->samples[s],sizeof(float)*3);
                 }
             }
+            /* The nearest chunks are ahead of the car; anchor the polyline at
+             * the player so the first segment follows the actual view line. */
+            if(fallback&&race_occluder_track_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX){
+                memmove(&race_occluder_track[1],&race_occluder_track[0],sizeof(float)*3*race_occluder_track_count);
+                race_occluder_track[0][0]=race_occluder_pos[0];
+                race_occluder_track[0][1]=race_occluder_pos[1];
+                race_occluder_track[0][2]=race_occluder_pos[2];
+                race_occluder_track_count++;
+            }
         }
-        /* The first chunk sample can be tens of metres ahead of the car. Start
-         * the polyline at the car so a close side building is measured against
-         * the actual view line, not the next sample. */
-        if(race_occluder_track_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX){
-            memmove(&race_occluder_track[1],&race_occluder_track[0],sizeof(float)*3*race_occluder_track_count);
-            race_occluder_track[0][0]=race_occluder_pos[0];
-            race_occluder_track[0][1]=race_occluder_pos[1];
-            race_occluder_track[0][2]=race_occluder_pos[2];
-            race_occluder_track_count++;
-        }
+        /* The samples now bracket the car, so the segment between the last
+         * behind sample and the first ahead sample is the view line through the
+         * player; no synthetic point is needed. */
     }
     if(!race_occluder_track_count){
-        static const float ahead[]={0.0f,20.0f,50.0f,100.0f,200.0f};
-        for(unsigned i=0;i<5;i++){
+        static const float ahead[]={-80.0f,-40.0f,0.0f,20.0f,50.0f,100.0f,200.0f};
+        for(unsigned i=0;i<7;i++){
             race_occluder_track[i][0]=race_occluder_pos[0]+race_occluder_fwd[0]*ahead[i];
             race_occluder_track[i][1]=race_occluder_pos[1]+race_occluder_fwd[1]*ahead[i];
             race_occluder_track[i][2]=race_occluder_pos[2]+race_occluder_fwd[2]*ahead[i];
         }
-        race_occluder_track_count=5;
+        race_occluder_track_count=7;
     }
 }
 static float race_occluder_bbox_distance(const RaceRoadChunk *chunk){
@@ -521,7 +528,7 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
 /* The road segment used to build the occluder polyline must never be hidden:
  * it is the surface under and immediately ahead of the car. */
 static BOOL race_chunk_near_player(const RaceRoadChunk *chunk,int block){
-    return chunk&&block>=0&&chunk->end_block>block-4&&chunk->start_block<block+80;
+    return chunk&&block>=0&&chunk->end_block>block-160&&chunk->start_block<block+160;
 }
 static void race_culling_road_chunks_apply(void){
     BOOL gate=race_hide_occluders&&race_occluder_pose_valid&&race_occluder_block>=0;
@@ -1836,4 +1843,12 @@ static void race_culling_frame(void){
     char line[560];
     snprintf(line,sizeof(line),"Culling trace frame %u manager=%p volumes=%u valid=%u forced=%u props=%u prop_forced=%u ramps=%u ramp_forced=%u strips=%u blocks=%u block_forced=%u block_span=%.3f..%.3f block_unique=%u block_dup=%u cuboids=%u segments=%u paused=%d occluders=%u/%u/%u track_points=%u occluder_block=%d screen_camera=%d",race_culling_frames,manager,race_culling_volume_count,race_culling_valid_count,race_culling_forced_count,race_culling_prop_count,race_culling_prop_forced,race_culling_ramp_count,race_culling_ramp_forced,race_culling_strip_count,race_culling_strip_block_count,race_culling_strip_forced,race_culling_block_min,race_culling_block_max,race_culling_block_unique,race_culling_block_duplicate,race_culling_cuboid_count,race_culling_segment_count,paused?1:0,race_occluder_buildings,race_occluder_blocks,race_occluder_chunks,race_occluder_track_count,race_occluder_block,race_occluder_camera_valid?1:0);
     log_line(line);
+    if(race_occluder_track_count){
+        char xyz[220];
+        snprintf(xyz,sizeof(xyz),"Occluder xyz: player=(%.1f,%.1f,%.1f) road_first=(%.1f,%.1f,%.1f) road_last=(%.1f,%.1f,%.1f).",
+            race_occluder_pos[0],race_occluder_pos[1],race_occluder_pos[2],
+            race_occluder_track[0][0],race_occluder_track[0][1],race_occluder_track[0][2],
+            race_occluder_track[race_occluder_track_count-1][0],race_occluder_track[race_occluder_track_count-1][1],race_occluder_track[race_occluder_track_count-1][2]);
+        log_line(xyz);
+    }
 }

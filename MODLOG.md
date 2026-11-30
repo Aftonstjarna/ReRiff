@@ -1,3 +1,20 @@
+## 2026-11-30 - Keep occluders hidden while the car is inside them
+
+- Build the occluder road polyline from 160 blocks behind the car to 80 ahead,
+  instead of 4 behind. A building the car was driving through dropped out of
+  the forward-only window as soon as its origin passed the player, so it
+  reappeared while the car was still inside it.
+- Remove the synthetic player point from the normal window; the behind/ahead
+  samples now bracket the car. Keep it for the finish fallback, where the
+  nearest chunks are ahead of the player.
+- Extend the protected road-chunk window to 160 blocks behind and ahead, so
+  the surface under and around the car is never treated as a foreign crossing.
+- Log the player and first/last road sample XYZ with the culling trace to
+  confirm the game's axis convention and scale during live tests.
+- Tests: `test_prop_retention` covers the behind chunk window and fallback
+  polyline; full native culling tests pass under Wine.
+- QA level: 2. Live replay with the new `Occluder xyz` trace pending.
+
 ## 2026-11-30 - Fix occluder depth alignment, below-road hiding and road protection
 
 - Compare a building with the road at the building's own camera depth instead
