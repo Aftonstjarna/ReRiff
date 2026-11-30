@@ -5,6 +5,16 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Add a read-only game-state log inspector
+
+- Add `scripts/inspect_game_state.py`: parse the latest track prewarm, retention,
+  release window, occluder counts, strip states and string aliases into JSON.
+- `--check` fails on skipped road chunks or a refusal after the latest prewarm.
+- Tests: `python3 -m unittest scripts/test_inspect_game_state.py -v` (5 pass).
+- Current log: 21,814.1 m, 5,403 blocks, 97 chunks, tier 10,
+  `occluders=0/0/3`, 18 aliases.
+- QA level: 1 for the tool. It reports game state; it does not exercise gameplay.
+
 ## 2026-11-30 - Adopt project memory, QA levels, behavior gate and compatibility matrix
 
 - Add `STATUS-handoff.md` for live state and this file for completed work.

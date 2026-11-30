@@ -71,13 +71,17 @@ visual or gameplay bug.
   is in `docs/agents/compatibility.md`.
 - Parallel work uses file-ownership lanes and one merge gate; the procedure is in
   `AGENTS.md` and the developer wiki.
-- Dev inspect bridge: phased, not built yet. Phase 1 is a read-only culling and
-  paint state dump; phase 2 adds scripted XInput events; phase 3 adds automated
-  assertions after a replay. It must stay development-only and off by default.
+- Dev inspect bridge: phase 0 is the read-only log inspector,
+  `scripts/inspect_game_state.py`. `--json` reports the latest track, retention
+  tier, occluder counts, strips and string aliases; `--check` fails on skipped
+  road chunks or a refusal after the latest prewarm. Phase 1 adds an in-game
+  state dump, phase 2 scripted XInput events and phase 3 automated assertions.
+  Keep the bridge development-only and off by default.
 
 ## Next move
 
-1. Rebuild, install and retest the same track. Capture
+1. Rebuild, install and retest the same track. Run
+   `python scripts/inspect_game_state.py --json` (or `--check`) and capture
    `occluders=<buildings>/<foreign blocks>/<chunks>`, `Culling strip type=...`
    and `Track prewarm: manager=... chunks=...` from
    `logs/ReRiff-game.log`.
@@ -85,8 +89,8 @@ visual or gameplay bug.
    props are not currently covered by the building pass.
 3. If chunks still disappear, set `[graphics] hide_occluders=false` for an A/B
    run and check whether the player block lands in a chunk.
-4. After the visual bug closes, implement inspect-bridge phase 1 so the next
-   regression has an automated assertion instead of a screenshot.
+4. After the visual bug closes, add the in-game state dump (phase 1) so the next
+   regression has a live assertion instead of a post-run log parse.
 
 ## Risks and limits
 

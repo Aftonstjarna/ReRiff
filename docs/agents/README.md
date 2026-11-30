@@ -121,6 +121,7 @@ workflow for the full list. For local work, start with the subset below.
 | `ServerSync/`, `docker/`, `vendor/` | The container workflow and the protocol/checkpoint tests; `scripts/test_multiplayer_transport.py` or `scripts/test_progression_discovery.py` when the wire format moves |
 | `Shared/` | The client and server checks for every consumer |
 | Research notes (wiki) | `bash scripts/publish-research.sh NOTE.md`; the decomp coordinator receives the wiki snapshot for triage |
+| Client trace inspection | `python scripts/inspect_game_state.py --json`; `--check` fails on skipped road chunks or a refusal after the latest prewarm |
 | `.github/workflows/` | The affected workflow's manual dispatch or a pull request run; do not publish from a side branch |
 
 If a required runtime or hardware is genuinely unavailable, say which check
