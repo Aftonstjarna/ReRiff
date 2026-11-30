@@ -5,6 +5,23 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Narrow the screen corridor and hold occluders
+
+- The screen-space corridor was too wide horizontally: it hid many roadside
+  buildings and toggled them at the edge. Narrow the x corridor from 0.16 to
+  0.12 and reduce the on-road building radius from 4 m to 3 m.
+- Increase the vertical band from 18 m to 60 m so tall structures above the road
+  are still covered.
+- Add a 120-frame (about 2 s) hold after a fresh hit. The same building no longer
+  alternates visible/hidden while the camera crosses the corridor edge.
+- The hold list is pruned once per frame and cleared when a new track is built.
+- Checks: `test_prop_retention` covers narrow screen-side, high-object at 60 m,
+  hold expiry/prune, and the existing track/finish cases; native client builds.
+  Installed `8580b5a2c558354a06f57e40196c72a8c696169b96386679019c9092c1b0d158`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+- Open: if roadside flicker remains, narrow the x corridor to 0.10; if the
+  obstruction still appears after the hold, increase the hold before widening.
+
 ## 2026-11-30 - Replace the near-building band with a screen-space road corridor
 
 - The 22 m near-building band reintroduced roadside flicker on Gackt - Vanilla

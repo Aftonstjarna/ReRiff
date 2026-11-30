@@ -105,7 +105,8 @@ int main(void){
     float near_road[3]={0,0,80},side[3]={20,0,80},high[3]={0,20,80},edge[3]={9,0,80},outside[3]={11,0,80};
     CHECK(race_occluder_track_hit(near_road,4.0f,0.0f,12.0f));
     CHECK(!race_occluder_track_hit(side,4.0f,0.0f,12.0f));
-    CHECK(!race_occluder_track_hit(high,4.0f,0.0f,12.0f));
+    CHECK(!race_occluder_track_hit(high,3.0f,0.0f,12.0f));
+    CHECK(race_occluder_track_hit(high,3.0f,0.0f,60.0f));
     CHECK(race_occluder_track_hit(edge,4.0f,0.0f,12.0f));
     CHECK(!race_occluder_track_hit(outside,4.0f,0.0f,12.0f));
     CHECK(race_occluder_track_hit(outside,4.0f,4.0f,12.0f));
@@ -119,10 +120,19 @@ int main(void){
     float screen_road[3]={0,0,50},screen_side[3]={20,0,50},screen_near_side[3]={10,0,50},screen_behind[3]={0,0,-20},screen_high[3]={0,50,50};
     CHECK(race_occluder_screen_hit(screen_road,0.0f));
     CHECK(!race_occluder_screen_hit(screen_side,0.0f));
-    CHECK(race_occluder_screen_hit(screen_side,0.06f));
+    CHECK(race_occluder_screen_hit(screen_side,0.08f));
     CHECK(race_occluder_screen_hit(screen_near_side,0.0f));
     CHECK(!race_occluder_screen_hit(screen_behind,0.0f));
     CHECK(race_occluder_screen_hit(screen_high,0.0f));
+    race_occluder_clear();
+    void *marker=(void *)0x1234;
+    CHECK(!race_occluder_held(marker,0));
+    race_occluder_hold(marker,10);
+    CHECK(race_occluder_held(marker,50));
+    CHECK(race_occluder_held(marker,129));
+    CHECK(!race_occluder_held(marker,130));
+    race_occluder_prune(200);
+    CHECK(race_occluder_held_count==0);
     CHECK(race_occluder_foreign(strip_hdr,200.0f));
     CHECK(!race_occluder_foreign(strip_hdr,120.0f));
 

@@ -88,6 +88,11 @@ static unsigned race_occluder_track_count;
 static BOOL race_occluder_camera_valid;
 static float race_occluder_camera_pos[3],race_occluder_camera_right[3],race_occluder_camera_fwd[3];
 static float race_occluder_camera_fov=70.0f,race_screen_aspect=16.0f/9.0f;
+#define RACE_OCCLUDER_HOLD_MAX 256
+#define RACE_OCCLUDER_HOLD_FRAMES 120
+static void *race_occluder_held_visual[RACE_OCCLUDER_HOLD_MAX];
+static unsigned race_occluder_held_until[RACE_OCCLUDER_HOLD_MAX];
+static unsigned race_occluder_held_count;
 static BOOL race_culling_player_pose(BYTE *base,float *pos,float *fwd);
 static float race_culling_player_distance(BYTE *base);
 /* Side type-6 strips reuse the original sign tick at a shifted pace time.
@@ -195,7 +200,7 @@ static BOOL race_occluder_screen_hit(const float *pos,float pad){
         float depth=ex*race_occluder_camera_fwd[0]+ey*race_occluder_camera_fwd[1]+ez*race_occluder_camera_fwd[2];
         if(depth<1.0f||depth<z-5.0f)continue;
         float tx=(ex*race_occluder_camera_right[0]+ey*race_occluder_camera_right[1]+ez*race_occluder_camera_right[2])/(depth*tan_half*race_screen_aspect);
-        if(fabsf(sx-tx)<=0.16f+pad)return TRUE;
+        if(fabsf(sx-tx)<=0.12f+pad)return TRUE;
     }
     return FALSE;
 }
@@ -222,6 +227,38 @@ static void race_occluder_build_camera(BYTE *base){
     if(fov>=20.0f&&fov<=120.0f)race_occluder_camera_fov=fov;
     race_occluder_camera_valid=TRUE;
 }
+/* Keep an occluder hidden for a short time after the last fresh hit. The
+ * camera and screen position jitter at the corridor edge; without a hold the
+ * same building toggles every frame. */
+static void race_occluder_prune(unsigned now){
+    unsigned out=0;
+    for(unsigned i=0;i<race_occluder_held_count;i++){
+        if(now<race_occluder_held_until[i]){
+            if(out!=i){race_occluder_held_visual[out]=race_occluder_held_visual[i];race_occluder_held_until[out]=race_occluder_held_until[i];}
+            out++;
+        }
+    }
+    race_occluder_held_count=out;
+}
+static BOOL race_occluder_held(void *visual,unsigned now){
+    if(!visual)return FALSE;
+    for(unsigned i=0;i<race_occluder_held_count;i++)
+        if(race_occluder_held_visual[i]==visual&&now<race_occluder_held_until[i])return TRUE;
+    return FALSE;
+}
+static void race_occluder_hold(void *visual,unsigned now){
+    if(!visual)return;
+    for(unsigned i=0;i<race_occluder_held_count;i++){
+        if(race_occluder_held_visual[i]==visual){race_occluder_held_until[i]=now+RACE_OCCLUDER_HOLD_FRAMES;return;}
+    }
+    unsigned slot=race_occluder_held_count;
+    if(slot>=RACE_OCCLUDER_HOLD_MAX){
+        slot=0;for(unsigned i=1;i<race_occluder_held_count;i++)if(race_occluder_held_until[i]<race_occluder_held_until[slot])slot=i;
+    }else race_occluder_held_count++;
+    race_occluder_held_visual[slot]=visual;
+    race_occluder_held_until[slot]=now+RACE_OCCLUDER_HOLD_FRAMES;
+}
+static void race_occluder_clear(void){race_occluder_held_count=0;}
 /* Collect the current road's centre line from the captured chunks. Only the
  * player's block window is used, so a foreign loop is not included as "the
  * road" and cannot keep itself visible. */
@@ -310,8 +347,10 @@ static void race_culling_building_occluders(BYTE *strip){
         if(!visual||!readable(visual,132))continue;
         float *pos=(float *)((BYTE *)visual+76);
         float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-        if(race_occluder_track_hit(pos,4.0f,pad,18.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.06f:0.0f))
-            race_culling_hide_visual(visual,TRUE);
+        BOOL hit=race_occluder_track_hit(pos,3.0f,pad,60.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.08f:0.0f);
+        BOOL held=race_occluder_held(visual,race_culling_frames);
+        if(hit)race_occluder_hold(visual,race_culling_frames);
+        if(hit||held)race_culling_hide_visual(visual,TRUE);
     }
 }
 
@@ -467,7 +506,7 @@ static void race_culling_road_chunks_apply(void){
                 BYTE *custom=readable(chunk->strip+256,4)?*(BYTE **)(chunk->strip+256):NULL;
                 float pad=custom&&readable(custom,180)&&*((BYTE *)custom+20)==0?3.0f:0.0f;
                 for(unsigned s=0;s<chunk->sample_count;s++){
-                    if(race_occluder_track_hit(chunk->samples[s],0.5f,pad,30.0f)){crosses=TRUE;break;}
+                    if(race_occluder_track_hit(chunk->samples[s],0.5f,pad,40.0f)){crosses=TRUE;break;}
                 }
             }
             BOOL protect=gap==0||i==nearest||distance<2.0f;
@@ -561,6 +600,7 @@ static void race_culling_prewarm(BYTE *base){
         char detail[160];snprintf(detail,sizeof(detail),"Track prewarm reset: released %u chunks for a new track.",race_culling_road_chunk_count);log_line(detail);
         race_culling_road_chunk_count=0;
     }
+    race_occluder_clear();
 
     float total=*((float *)((BYTE *)tracker+116)),position=*((float *)((BYTE *)tracker+120));
     float current=total>0.01f?position/total:0.0f;
@@ -1659,12 +1699,14 @@ static void race_culling_strips(BYTE *base){
             BOOL hide=FALSE;
             if(building_visual){
                 float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=race_occluder_track_hit(visual_pos,4.0f,pad,18.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.06f:0.0f);
+                hide=race_occluder_track_hit(visual_pos,3.0f,pad,60.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.08f:0.0f);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
-                hide=race_occluder_track_hit(visual_pos,2.5f,pad,18.0f);
+                hide=race_occluder_track_hit(visual_pos,2.0f,pad,40.0f);
             }
-            if(hide){
+            BOOL held=race_occluder_held(visual,race_culling_frames);
+            if(hide)race_occluder_hold(visual,race_culling_frames);
+            if(hide||held){
                 race_culling_hide_visual(visual,building_visual);
                 continue;
             }
@@ -1734,6 +1776,7 @@ static void race_culling_frame(void){
     }
     race_occluder_build_track();
     race_occluder_build_camera(base);
+    race_occluder_prune(race_culling_frames);
     race_culling_apply(manager,paused);
     race_culling_strips(base);
     race_culling_sign_tick(base);

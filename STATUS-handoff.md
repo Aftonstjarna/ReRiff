@@ -12,7 +12,7 @@ move changes.
   beta has been generated.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
-- Installed native `ReRiff.Notify.dll`: `9260ff9624e140dedb03b234ee991587b6e7d0af05785e046a7683197d5b2f67` (screen-space road corridor; previous `c2d46e...`, `88ef463...`, `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
+- Installed native `ReRiff.Notify.dll`: `8580b5a2c558354a06f57e40196c72a8c696169b96386679019c9092c1b0d158` (narrower screen corridor and 2 s hold; previous `9260ff9...`, `c2d46e...`, `88ef463...`, `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
 - Installed managed `ReRiff.ClientConfig.dll`: `ff2e73deb5e53ba766740bea6122c907ab089bcc40ffc040b944f37ffe055573` (interval default policy; previous `e3c3...` saved at `/tmp/opencode/ReRiff.ClientConfig.dll.pre-progression`).
 - Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
@@ -26,12 +26,13 @@ The 30 m corridor flicker was resolved, but the near-building band (up to 22 m
 at the car) reintroduced it on "Gackt - Vanilla". That band is removed. Roadside
 scenery is back to the narrow road-width rule.
 
-The medium obstruction in the middle of the same track remains. It is a type 8/9
-building whose mesh origin is outside the road band even though its facade
-covers the track. The installed build projects each building against the final
-race camera and hides it when it falls inside the road's screen corridor. That
-test is independent of world lateral distance. It needs a playtest; the trace
-reports `screen_camera=1` when the camera pose was available.
+The medium obstruction in the middle of the same track remained visible after a
+brief hide. The screen corridor is now narrower horizontally (12% instead of
+16%), the vertical world band is taller (60 m instead of 18 m), and a fresh hit
+holds the visual hidden for 120 frames (about 2 s). The building radius is
+reduced from 4 m to 3 m so near-side scenery is less likely to enter the test.
+It needs a playtest; the trace reports `screen_camera=1` when the camera pose was
+available.
 
 ## Progression defaults
 
@@ -67,13 +68,13 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Native and managed builds | 2 | Native client `9260ff9...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
+| Native and managed builds | 2 | Native client `8580b5a...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
 | Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |
 | Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
 | Occluder pass | 4 | Hanataba No Kimi, 22,713 m, 4,930 blocks, tier 10; no roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples | One small intersection near the finish is outside the band; monitor for larger obstructions |
 | Occluder at track finish | 2 | Latest log drops `track_points` 24 -> 8 -> 4 at the end; nearest-chunk fallback and `occluder_block` trace installed `88ef463...` | Fixed; keep checking `track_points` at the finish |
-| Close building overhang | 2 | Gackt - Vanilla middle; near band reintroduced flicker and was removed; screen-space road corridor installed `9260ff9...`; `screen_camera` trace added | Retest pending |
+| Close building overhang | 2 | Gackt - Vanilla middle; screen corridor narrowed to 12%, vertical band 60 m, 2 s hold, radius 3 m; installed `8580b5a...` | Retest pending; obstruction should stay hidden after first hit |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
@@ -99,10 +100,10 @@ visual or gameplay bug.
 
 ## Next move
 
-1. Retest "Gackt - Vanilla" with the installed `9260ff9...` client. The medium
-   obstruction should raise `occluders` above `0/0/0`; confirm
-   `screen_camera=1` in the trace. Roadside flicker should be gone; if it
-   returns, compare with `hide_occluders=false`.
+1. Retest "Gackt - Vanilla" with the installed `8580b5a...` client. The medium
+   obstruction should hide after its first screen hit and stay hidden for about
+   two seconds; confirm `screen_camera=1` in the trace. Roadside flicker should
+   be reduced; if it returns, compare with `hide_occluders=false`.
 2. If the medium obstruction remains with `screen_camera=1`, capture the log
    line at that moment. The next step is a bounding-volume test or a candidate
    trace for that visual, not another blanket radius increase; do not restore
@@ -125,9 +126,12 @@ visual or gameplay bug.
   nearest-chunk fallback keeps road samples there; check `track_points` and
   `occluder_block` at the finish after every occluder change.
 - The screen test needs the final race camera. When `screen_camera=0`, only the
-  narrow on-road rule runs, so a wide overhang can remain. The corridor is 8% of
-  half-width from the road centre; a facade whose origin projects outside it can
-  remain visible.
+  narrow on-road rule runs, so a wide overhang can remain. The corridor is 12%
+  of half-width from the road centre; a facade whose origin projects outside it
+  can remain visible.
+- A held visual stays hidden for about two seconds after its last fresh hit.
+  This removes edge flicker but can briefly hide a building that has just left
+  the view.
 - The road half-width is assumed to be 6 m. A wide overhang based outside that
   band is not hidden; adjust the radius per class only after a playtest.
 - The road-chunk splitter assumes the captured mesh covers the whole track. A
