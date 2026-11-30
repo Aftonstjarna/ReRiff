@@ -99,8 +99,8 @@ int main(void){
     race_occluder_pos[0]=race_occluder_pos[1]=race_occluder_pos[2]=0;
     race_occluder_fwd[0]=0;race_occluder_fwd[1]=0;race_occluder_fwd[2]=1;
     *((int *)(strip_hdr+56))=100;
-    race_occluder_track_count=4;
-    float track[4][3]={{0,0,20},{0,0,60},{0,0,120},{0,0,240}};
+    race_occluder_track_count=5;
+    float track[5][3]={{0,0,0},{0,0,20},{0,0,60},{0,0,120},{0,0,240}};
     memcpy(race_occluder_track,track,sizeof(track));
     float near_road[3]={0,0,80},side[3]={20,0,80},high[3]={0,20,80},edge[3]={9,0,80},outside[3]={11,0,80};
     CHECK(race_occluder_track_hit(near_road,4.0f,0.0f,12.0f));
@@ -109,6 +109,11 @@ int main(void){
     CHECK(race_occluder_track_hit(edge,4.0f,0.0f,12.0f));
     CHECK(!race_occluder_track_hit(outside,4.0f,0.0f,12.0f));
     CHECK(race_occluder_track_hit(outside,4.0f,4.0f,12.0f));
+    float near_side[3]={19,0,0},far_side[3]={19,0,200};
+    CHECK(race_occluder_near_scale(near_side)>0.8f);
+    CHECK(race_occluder_near_scale(far_side)==0.0f);
+    CHECK(!race_occluder_track_hit(near_side,4.0f,0.0f,12.0f));
+    CHECK(race_occluder_track_hit(near_side,4.0f+race_occluder_near_scale(near_side)*12.0f,0.0f,12.0f));
     CHECK(race_occluder_foreign(strip_hdr,200.0f));
     CHECK(!race_occluder_foreign(strip_hdr,120.0f));
 
@@ -128,9 +133,10 @@ int main(void){
     race_culling_road_chunks[1].samples[0][0]=0;race_culling_road_chunks[1].samples[0][1]=0;race_culling_road_chunks[1].samples[0][2]=20;
     race_occluder_block=5000;
     race_occluder_build_track();
-    CHECK(race_occluder_track_count==2);
-    CHECK(race_occluder_track[0][2]==10.0f);
-    CHECK(race_occluder_track[1][2]==20.0f);
+    CHECK(race_occluder_track_count==3);
+    CHECK(race_occluder_track[0][2]==0.0f);
+    CHECK(race_occluder_track[1][2]==10.0f);
+    CHECK(race_occluder_track[2][2]==20.0f);
     puts("PASS: broken props clear and the release window follows retention");
     return 0;
 }

@@ -12,7 +12,8 @@ mod set and date.
 | Stock string bank and menu order | 1.2.8 | All local mods | Garage, menus | 2 | Composed Common bank is byte-identical in `CarComposerSmoke`; no live diff |
 | Visual retention 0-10 | 1.2.8 | All local mods | Custom tracks, tiers 10/1/5 | 4 | Road, props, nodes, ramps and buildings retained; destructible coverage varies by track |
 | Road chunks and occluders | 1.2.8 | All local mods | This Game (21,814 m); Hanataba No Kimi (22,713 m, 4,930 blocks), tier 10 | 4 | Track-crossing pass removes roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples; one small finish intersection remains outside the band |
-| Occluder at track finish | 1.2.8 | All local mods | Gackt - Vanilla (reported) | 2 | `track_points` fell from 24 to 8 to 4 at the finish; nearest-chunk fallback installed `88ef463...`; medium obstruction retest pending |
+| Occluder at track finish | 1.2.8 | All local mods | Gackt - Vanilla (reported) | 2 | `track_points` fell from 24 to 8 to 4 at the finish; nearest-chunk fallback and `occluder_block` trace are in `c2d46e8...` |
+| Close building overhang | 1.2.8 | All local mods | Gackt - Vanilla (middle) | 2 | Type 8/9 origin outside the 10 m band; near-building band and car-start polyline installed `c2d46e8...`; `occluders=0/0/0` before the fix, retest pending |
 | LB/RB tab switching | 1.2.8 | All local mods | Chart, Recent Tracks | 4 | Previous/Next tab works through the XInput proxy |
 | Shuffle bag | 1.2.8 | All local mods | Song picker | 4 | Consumes a shuffled bag without replacement and excludes the current track |
 | Boost pickups with tall cars | 1.2.8 | `sb-patty-5` | Pickup gate | 2 | PATTY's 5.26 m fitted hull misses the trigger; waiting on the Customs collision-height change |

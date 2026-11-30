@@ -172,6 +172,17 @@ static BOOL race_occluder_foreign(BYTE *strip,float progress){
     if(delta<0.0f)delta=-delta;
     return delta>64.0f;
 }
+/* A close building occupies much more of the view than the same building 100 m
+ * away, and its mesh origin may sit outside the road-width band even when the
+ * facade overhangs the track. Widen the band only near the car; distant scenery
+ * keeps the narrow crossing test. */
+static float race_occluder_near_scale(const float *pos){
+    if(!pos)return 0.0f;
+    float dx=pos[0]-race_occluder_pos[0],dz=pos[2]-race_occluder_pos[2];
+    float d2=dx*dx+dz*dz;
+    if(d2>=100.0f*100.0f)return 0.0f;
+    return 1.0f-sqrtf(d2)/100.0f;
+}
 /* Collect the current road's centre line from the captured chunks. Only the
  * player's block window is used, so a foreign loop is not included as "the
  * road" and cannot keep itself visible. */
@@ -209,15 +220,25 @@ static void race_occluder_build_track(void){
                 }
             }
         }
+        /* The first chunk sample can be tens of metres ahead of the car. Start
+         * the polyline at the car so a close side building is measured against
+         * the actual view line, not the next sample. */
+        if(race_occluder_track_count&&race_occluder_track_count<RACE_TRACK_POINT_MAX){
+            memmove(&race_occluder_track[1],&race_occluder_track[0],sizeof(float)*3*race_occluder_track_count);
+            race_occluder_track[0][0]=race_occluder_pos[0];
+            race_occluder_track[0][1]=race_occluder_pos[1];
+            race_occluder_track[0][2]=race_occluder_pos[2];
+            race_occluder_track_count++;
+        }
     }
     if(!race_occluder_track_count){
-        static const float ahead[]={20.0f,50.0f,100.0f,200.0f};
-        for(unsigned i=0;i<4;i++){
+        static const float ahead[]={0.0f,20.0f,50.0f,100.0f,200.0f};
+        for(unsigned i=0;i<5;i++){
             race_occluder_track[i][0]=race_occluder_pos[0]+race_occluder_fwd[0]*ahead[i];
             race_occluder_track[i][1]=race_occluder_pos[1]+race_occluder_fwd[1]*ahead[i];
             race_occluder_track[i][2]=race_occluder_pos[2]+race_occluder_fwd[2]*ahead[i];
         }
-        race_occluder_track_count=4;
+        race_occluder_track_count=5;
     }
 }
 static float race_occluder_bbox_distance(const RaceRoadChunk *chunk){
@@ -250,7 +271,8 @@ static void race_culling_building_occluders(BYTE *strip){
         if(!visual||!readable(visual,132))continue;
         float *pos=(float *)((BYTE *)visual+76);
         float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-        if(race_occluder_track_hit(pos,4.0f,pad,18.0f))
+        float near_scale=race_occluder_near_scale(pos);
+        if(race_occluder_track_hit(pos,4.0f+near_scale*12.0f,pad,18.0f+near_scale*12.0f))
             race_culling_hide_visual(visual,TRUE);
     }
 }
@@ -1596,7 +1618,8 @@ static void race_culling_strips(BYTE *base){
             BOOL hide=FALSE;
             if(building_visual){
                 float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=race_occluder_track_hit(visual_pos,4.0f,pad,18.0f);
+                float near_scale=race_occluder_near_scale(visual_pos);
+                hide=race_occluder_track_hit(visual_pos,4.0f+near_scale*12.0f,pad,18.0f+near_scale*12.0f);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
                 hide=race_occluder_track_hit(visual_pos,2.5f,pad,18.0f);

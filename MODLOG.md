@@ -5,6 +5,21 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Widen the occluder band for close buildings
+
+- A medium type 8/9 obstruction remained mid-track on Gackt - Vanilla with
+  `occluders=0/0/0`: its mesh origin sat outside the 10 m road band even though
+  the facade covered the track.
+- Buildings within 100 m now use a band that widens toward the car (radius 4 m
+  at 100 m, 16 m at the car, so the limit grows from 10 m to 22 m). The track
+  polyline now starts at the car so a close side object is measured against the
+  view line, not the next chunk sample.
+- Checks: `test_prop_retention` covers the near scale, the car-start point and
+  the finish overshoot; `test_retention_trim` and `test_track_pool` pass;
+  `--component client` builds. Installed
+  `c2d46e89a267127cfdf09986153a6a62e068bf86c130469221cf65fecdf1ad25`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+
 ## 2026-11-30 - Keep road samples at the track finish
 
 - The finish block estimate can overshoot the last road chunk, leaving the
