@@ -8,7 +8,7 @@
 - LB/RB switch tabs on the chart and Recent Tracks screens again.
 - Shuffle uses a no-repeat bag instead of an independent random roll.
 - Custom cars keep their own default paint names.
-- Buildings and foreign track segments that cross the current road are hidden; roadside scenery stays visible.
+- Hide only road-crossing geometry; roadside scenery stays visible.
 - Custom cars keep their names and menu text stays intact.
 - Default paint discounts now reach 50% at level 40.
 
