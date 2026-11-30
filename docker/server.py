@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import signal
 import sys
-from flask import abort, request
+from flask import abort, jsonify, request
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'packaging'))
 from logging_policy import TimestampWriter
 
@@ -36,15 +36,38 @@ def create_app(data_dir=None, public_url=None, lan_url=None, log_dir=None, trace
     backend.TRACE_ENABLED = bool(trace_enabled)
     backend.ensure_dirs()
 
+    def admin_password_state():
+        expected = os.environ.get('RERIFF_ADMIN_PASSWORD', '')
+        if not expected:
+            return None
+        credentials = request.authorization
+        if credentials is None or credentials.type != 'basic' or credentials.username is None:
+            return False
+        expected_user = os.environ.get('RERIFF_ADMIN_USER', 'admin')
+        try:
+            return (hmac.compare_digest(credentials.username, expected_user) and
+                    hmac.compare_digest(credentials.password or '', expected))
+        except TypeError:
+            return False
+
     def require_admin():
         if request.path != '/admin' and not request.path.startswith('/admin/'):
             return
         if request.remote_addr in ('127.0.0.1', '::1'):
             return
-        expected = os.environ.get('RERIFF_ADMIN_TOKEN', '')
-        supplied = request.headers.get('X-ReRiff-Admin-Token', '')
-        if not expected or not hmac.compare_digest(supplied, expected):
-            abort(403)
+        expected_token = os.environ.get('RERIFF_ADMIN_TOKEN', '')
+        supplied_token = request.headers.get('X-ReRiff-Admin-Token', '')
+        if expected_token and hmac.compare_digest(supplied_token, expected_token):
+            return
+        password_state = admin_password_state()
+        if password_state:
+            return
+        if password_state is False:
+            response = jsonify(error='Administrator authentication required')
+            response.status_code = 401
+            response.headers['WWW-Authenticate'] = 'Basic realm="ReRiff admin", charset="UTF-8"'
+            return response
+        abort(403)
 
     backend.app.before_request(require_admin)
     balance_spec = importlib.util.spec_from_file_location('reriff_balance', ROOT/'Progression/balance.py')
