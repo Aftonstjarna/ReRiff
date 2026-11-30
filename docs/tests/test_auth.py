@@ -29,9 +29,9 @@ st, u2 = get("/login?username=TESTUSER1&password=PW1")
 print("login2:", st, u2.get("objectId"))
 ok &= st == 200 and u2["objectId"] == id1
 
-# Different password, same username -> still same local user
-st, u3 = get("/login?username=TESTUSER1&password=OTHER")
-ok &= st == 200 and u3["objectId"] == id1
+# Different password, same username -> rejected, no second account
+st, _ = get("/login?username=TESTUSER1&password=OTHER")
+ok &= st == 403
 
 # Second account -> different user
 st, u4 = get("/login?username=TESTUSER2&password=PW2")
