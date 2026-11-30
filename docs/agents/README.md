@@ -106,6 +106,38 @@ Before merging a client change, confirm the invariants it can affect:
   refusal.
 - Startup reports the applied patches or the specific refusal.
 
+## Research and evidence
+
+- State the question and the primary source before searching. For ReRiff,
+  primary evidence is original game bytes, a log line, decompiled code, an
+  upstream commit or a reproducible test; a search snippet or an unverified
+  summary is a lead, not proof.
+- Do not spawn a research lane for a single file, log line or known-fact lookup;
+  answer directly. Use at most two parallel lanes for a broad question, each
+  with a distinct angle, file or source scope, and a tool budget. Stop at the
+  budget with partial findings and gaps instead of looping.
+- Quote exact bytes, log lines, paths or commands. If lanes conflict or evidence
+  is missing, record an explicit Unresolved section.
+- Run one targeted follow-up only for important gaps. Use a fresh verification
+  lane for high-stakes claims.
+- For original-game claims, hand the evidence to RiffRacerDecomp; do not turn an
+  intentional ReRiff patch into a recovery claim. Write durable findings to
+  `reports/` or the wiki Research note and publish with
+  `scripts/publish-research.sh`; keep the chat reply to the answer and a link.
+
+## UI review
+
+For launcher and in-game menus, keep the checklist short:
+
+- One primary action per view. Use tabs, radios or selects for mode choices,
+  not clusters of buttons.
+- Start sections with the heading. No decorative badges, kickers, numbered
+  headings or fake telemetry.
+- Use sentence case; labels name the function; tooltips state scope, values and
+  restart requirements; no filler copy.
+- Check contrast, text size and layout at supported resolutions and UI scales,
+  and verify the rendered view. Respect reduced motion where the UI animates.
+
 ## Validation matrix
 
 Run the checks that cover the change. CI is authoritative; use the matching
