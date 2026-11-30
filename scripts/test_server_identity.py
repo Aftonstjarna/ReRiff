@@ -122,6 +122,32 @@ class ServerIdentityTests(unittest.TestCase):
             backend.ensure_dirs()
         return backend
 
+
+    def test_user_secrets_are_hashed_redacted_and_logout_revokes(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        login = client.get('/login?username=alice&password=secret')
+        self.assertEqual(login.status_code, 200)
+        self.assertIn('sessionToken', login.json)
+        for field in ('password', 'passwordHash', 'passwordSalt'):
+            self.assertNotIn(field, login.json)
+        stored = json.loads(next((self.data / 'classes/_User').glob('*.json')).read_text())
+        self.assertNotIn('password', stored)
+        self.assertIn('passwordHash', stored)
+        for response in (
+                client.get('/classes/_User'),
+                client.get('/classes/_User/' + stored['objectId']),
+                client.post('/batch', json={'requests': [
+                    {'method': 'GET', 'path': '/classes/_User'}]}),
+                client.get('/admin/api/classes/_User')):
+            text = response.get_data(as_text=True)
+            for field in backend.SECRET_USER_FIELDS:
+                self.assertNotIn(field, text)
+        self.assertEqual(client.get('/login?username=alice&password=wrong').status_code, 403)
+        second = client.get('/login?username=alice&password=secret').json['sessionToken']
+        self.assertEqual(client.post('/logout', headers={'X-Parse-Session-Token': second}).status_code, 200)
+        self.assertEqual(client.get('/users/me', headers={'X-Parse-Session-Token': second}).status_code, 404)
+
     def test_path_traversal_is_rejected(self):
         backend = self._backend()
         client = backend.app.test_client()

@@ -5,6 +5,22 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Gate admin and protect user credentials
+
+- Container `/admin` and `/admin/api/*` now require loopback or an explicit
+  `RERIFF_ADMIN_TOKEN`; the local LAN app keeps its loopback-only control gate.
+- `_User` records store PBKDF2-SHA256 password hashes, never plaintext; legacy
+  plaintext records migrate on the next successful login and are rejected if the
+  password is wrong.
+- `/classes/_User`, `/batch` and `/admin/api/classes/_User` redact passwords,
+  hashes, salts and session tokens.
+- `/logout` revokes the presented session token.
+- Request logging is disabled when tracing is off, redacts the session header,
+  and omits login and `_User` bodies.
+- Tests: 18 unit tests pass across server identity, path/file hardening, admin
+  gating and credential lifecycle. Container smoke still needs a rebuilt image.
+- QA level: 1. Container smoke and the remaining native/CI packages are open.
+
 ## 2026-11-30 - Reject path traversal and harden server file responses
 
 - Add strict path components and real-path containment for classes and files.

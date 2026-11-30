@@ -40,6 +40,22 @@ class LocalServerLanTests(unittest.TestCase):
         with patch.object(serve, 'lan_addresses', return_value=['http://192.0.2.10:5144']), patch.dict(os.environ, {'RERIFF_MIGRATE_FROM_ORIGIN': ''}):
             return serve.create_lan_app(factory, self.local)
 
+
+    def test_container_admin_requires_token_off_loopback(self):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': ''}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 403)
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': 'admin-token'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            response = app.test_client().get('/admin', headers={'X-ReRiff-Admin-Token': 'admin-token'},
+                                             environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 200)
+            response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 200)
+
     def test_lan_and_loopback_share_records_and_reachable_file_links(self):
         client = self.app().test_client()
         hosts = ['127.0.0.1:5144', '192.0.2.10:5144']

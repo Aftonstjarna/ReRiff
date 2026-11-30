@@ -20,6 +20,8 @@ Every request is logged to ./data/requests.log and to the console.
 """
 
 import datetime
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -55,6 +57,7 @@ responses = {
 CANNED_CLASSES = ("Configuration", "Version")
 
 LOG_LOCK = threading.Lock()
+TRACE_ENABLED = True
 
 
 def ensure_dirs():
@@ -464,6 +467,8 @@ def merge_update(obj, updates):
 
 @app.before_request
 def _log_request():
+    if not TRACE_ENABLED:
+        return
     body = request.get_data(cache=True)
     try:
         body_text = body.decode("utf-8") if body else ""
@@ -478,9 +483,10 @@ def _log_request():
         request.remote_addr,
         request.headers.get("X-Parse-Application-Id"),
         request.headers.get("X-Parse-Windows-Key"),
-        request.headers.get("X-Parse-Session-Token"),
+        "[redacted]",
     ))
-    if body_text:
+    sensitive = request.path.startswith("/login") or "_User" in request.path
+    if body_text and not sensitive:
         log_line("  body: %s" % body_text)
 
 
@@ -647,7 +653,7 @@ def query_class(cls):
         limit = 1000000
 
     page = filtered[skip:skip + limit]
-    page = [include_pointers(project_keys(o, args.get("keys")), args.get("include")) for o in page]
+    page = [redact_object(cls, include_pointers(project_keys(o, args.get("keys")), args.get("include"))) for o in page]
 
     result = {"results": page}
     if args.get("count") in ("1", "true"):
@@ -690,7 +696,7 @@ def get_class_object(cls, object_id):
         objs = load_all_objects(cls)
     for o in objs:
         if o.get("objectId") == object_id:
-            return jsonify(o)
+            return jsonify(redact_object(cls, o))
     return error_response(404, 101, "Object not found for get.")
 
 
@@ -793,9 +799,9 @@ def batch():
                         found = [o for o in objs if o.get("objectId") == oid]
                         if not found:
                             raise LookupError("Object not found.")
-                        results.append({"success": found[0]})
+                        results.append({"success": redact_object(cls, found[0])})
                     else:
-                        results.append({"success": {"results": objs}})
+                        results.append({"success": {"results": [redact_object(cls, o) for o in objs]}})
                 else:
                     results.append({"error": {"code": 107, "error": "Unsupported batch operation"}})
             else:
@@ -821,6 +827,41 @@ def AppOpened():
 # ---------------------------------------------------------------------------
 # Auth API (the game logs in with credentials derived from its Steam ID)
 # ---------------------------------------------------------------------------
+
+PASSWORD_ITERATIONS = 120000
+SECRET_USER_FIELDS = ("password", "passwordHash", "passwordSalt", "sessionToken")
+
+
+def redact_object(cls, obj):
+    if cls != "_User" or not isinstance(obj, dict):
+        return obj
+    out = dict(obj)
+    for field in SECRET_USER_FIELDS:
+        out.pop(field, None)
+    return out
+
+
+def set_password(user, password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"),
+                                 salt.encode("ascii"), PASSWORD_ITERATIONS).hex()
+    user.pop("password", None)
+    user["passwordSalt"] = salt
+    user["passwordHash"] = digest
+
+
+def password_matches(user, password):
+    salt = user.get("passwordSalt")
+    expected = user.get("passwordHash")
+    if isinstance(salt, str) and isinstance(expected, str):
+        actual = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"),
+                                     salt.encode("ascii"), PASSWORD_ITERATIONS).hex()
+        return hmac.compare_digest(actual, expected)
+    # Migrate records created by the older plaintext implementation.
+    if "password" in user:
+        return hmac.compare_digest(str(user.get("password", "")), str(password))
+    return False
+
 
 def gen_session_token():
     alphabet = string.ascii_letters + string.digits
@@ -848,15 +889,23 @@ def parse_login():
                 "createdAt": ts,
                 "updatedAt": ts,
                 "username": username,
-                "password": password,
             }
+            set_password(user, password)
             log_line("  created user %r -> %s" % (username, object_id))
+        elif not password_matches(user, password):
+            return error_response(403, 101, "Invalid username or password")
+        else:
+            # Upgrade a legacy plaintext record on successful login.
+            if "password" in user:
+                set_password(user, password)
         user["sessionToken"] = gen_session_token()
         user["updatedAt"] = ts
         store_object("_User", user)
     resp = dict(user)
-    resp.pop("password", None)  # never echo the password back
-    log_line("  login ok for %r (session %s)" % (username, resp.get("sessionToken")))
+    resp.pop("password", None)
+    resp.pop("passwordHash", None)
+    resp.pop("passwordSalt", None)
+    log_line("  login ok for %r" % username)
     return jsonify(resp)
 
 
@@ -868,13 +917,23 @@ def users_me():
             for o in load_all_objects("_User"):
                 if o.get("sessionToken") == token:
                     resp = dict(o)
-                    resp.pop("password", None)
+                    for field in ("password", "passwordHash", "passwordSalt"):
+                        resp.pop(field, None)
                     return jsonify(resp)
     return error_response(404, 101, "Session not found")
 
 
 @app.route("/logout", methods=["POST"])
 def logout():
+    token = request.headers.get("X-Parse-Session-Token")
+    if token:
+        with STORAGE_LOCK:
+            for user in load_all_objects("_User"):
+                if user.get("sessionToken") == token:
+                    user.pop("sessionToken", None)
+                    user["updatedAt"] = now_iso()
+                    store_object("_User", user)
+                    break
     return jsonify({})
 
 
@@ -945,7 +1004,8 @@ def admin_classes():
 def admin_class_objects(cls):
     with STORAGE_LOCK:
         objs = load_all_objects(cls)
-    return jsonify({"class": cls, "count": len(objs), "results": objs})
+    return jsonify({"class": cls, "count": len(objs),
+                    "results": [redact_object(cls, o) for o in objs]})
 
 
 @app.route("/admin/api/classes/<cls>", methods=["POST"])
