@@ -1,3 +1,31 @@
+# ReRiff 1.5.0-beta.9 — Security and stability pass
+
+## In-game summary
+
+- Launcher downloads now require HTTPS.
+- Server admin opens only from the host or with an admin token.
+- Server passwords are stored hashed and never sent back.
+- Uploaded files and class paths are checked before use.
+- Oversized requests and batches are rejected.
+- Windows server installs stop at a 256 MiB extraction limit.
+- Local server status and stop stay on the local machine.
+- Includes the beta.8 wall, track, retention and car fixes.
+
+## Full release notes
+
+- Require HTTPS for launcher update and private-Python downloads. A non-HTTPS URL is refused before WinINet opens it, and both downloads set `INTERNET_FLAG_SECURE`. The update fixtures cover the rejected HTTP path.
+- Give the launcher, setup and updater an 8 MiB Windows stack reserve, and remove private-Python stage directories with heap path buffers and a 64-level depth cap instead of large per-call stack buffers. Nested stage removal is covered by the native test.
+- Contain every server class and file path with `realpath` plus `commonpath`, reject dot, separator and NUL components, and return 400 for an invalid name. Ghost alias resolution uses the same check.
+- Serve uploaded files as `application/octet-stream` attachments with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox` instead of guessing an active type from the name.
+- Gate the container admin panel on loopback or a constant-time `RERIFF_ADMIN_TOKEN` header. A LAN client cannot read the admin page or its API without the token; the local server keeps its loopback-only admin rule. The smoke and container tests send the token.
+- Replace plaintext user passwords with salted PBKDF2-SHA256 hashes (120000 iterations). A wrong password now returns 403 instead of logging into an existing account; old plaintext records are upgraded on the next successful login. Passwords, hashes, salts and session tokens are redacted from class queries, single reads and batch results, and logout clears the stored token.
+- Cap request bodies at 16 MiB in both Flask and Waitress, cap `/batch` at 100 requests, cap query limits at 10000, cap `$regex` operands at 256 characters, and write objects and uploads atomically.
+- Keep the launcher control token out of `/reriff-local/status`; the public status response now carries an `instance_id`, while the token stays in the private process record and the stop request. Malformed process records and already-stopped servers are handled as normal states.
+- Stream Windows server ZIP extraction in 64 KiB chunks and count actual decompressed bytes against the 256 MiB cap. `entry.py --self-test` reports explicit errors instead of using assertions.
+- Leave an aborted request alone in the trace hook, so an admin 403 no longer becomes a 500 while finalizing the response.
+- Include the 1.5.0-beta.8 fixes from the section below: broken walls clear, long-track surfaces load, retention covers props, ramps and buildings, LB/RB switch tabs again, shuffle uses a no-repeat bag, custom cars keep their names and paint tokens, the occluder screen corridor is perspective-correct, and the default paint discount reaches 50% at level 40.
+- Validation: 20 server identity, LAN and auth regression tests; Windows package tests; container smoke, multiplayer, recreation and inherited API suites; launcher/setup/updater builds; and the launcher update, Python runtime and Steam argument tests under Wine.
+
 # ReRiff 1.5.0-beta.8 — Destructible wall and car slot fixes
 
 ## In-game summary

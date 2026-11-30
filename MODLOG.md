@@ -1,3 +1,13 @@
+## 2026-11-30 - Prepare the 1.5.0-beta.9 experimental client beta
+
+- Bump `VERSION` to `1.5.0-beta.9` and add the security/stability release
+  notes, including the beta.8 fixes that were never published because its
+  native regression run failed.
+- Checks: release-metadata and client-update tests pass locally; the release
+  workflow reruns launcher, client, Windows-loader and package checks.
+- QA level: 1. The container `experimental` tag already carries the matching
+  server fixes from `reriff/experimental-server`.
+
 # ReRiff change log
 
 Completed work, newest first. One entry per change: what moved, what ran, the QA
