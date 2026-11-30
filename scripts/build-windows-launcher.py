@@ -47,13 +47,13 @@ if args.component in ('all', 'launcher'):
     launcher_rc.write_text(content+'\n201 BITMAP "'+str(output/'ui-assets/prompts.bmp').replace('\\','/')+'"\n')
     launcher_resource=output/'as-invoker-launcher.res'
     subprocess.run([args.zig,'rc','/fo',str(launcher_resource),'--',str(launcher_rc)],check=True,env=env)
-    subprocess.run([args.zig,'cc','-target','x86-windows-gnu','-municode','-Wl,--subsystem,windows',
+    subprocess.run([args.zig,'cc','-target','x86-windows-gnu','-municode','-Wl,--subsystem,windows','-Wl,--stack,8388608',
                     '-O2','-Wall','-Wextra','-Werror','-DRERIFF_VERSION="'+version+'"','-DRERIFF_DEVELOPMENT_BUILD='+str(int(development_build)),str(root/'NativeLauncher/launcher.c'),str(launcher_resource),
                     '-o',str(output/'ReRiff-Launcher.exe'),'-lcomctl32','-lwininet','-lwinhttp','-lshell32','-luser32','-lgdi32','-ladvapi32','-static'],check=True,env=env)
-    subprocess.run([args.zig,'cc','-target','x86-windows-gnu','-municode','-Wl,--subsystem,windows',
+    subprocess.run([args.zig,'cc','-target','x86-windows-gnu','-municode','-Wl,--subsystem,windows','-Wl,--stack,8388608',
                     '-O2','-Wall','-Wextra','-Werror',str(root/'NativeLauncher/updater.c'),str(resource),
                     '-o',str(output/'ReRiff-Updater.exe'),'-lcomctl32','-lshell32','-luser32','-lgdi32','-static'],check=True,env=env)
-    subprocess.run([args.zig,'cc','-target','x86-windows-gnu','-municode','-Wl,--subsystem,windows',
+    subprocess.run([args.zig,'cc','-target','x86-windows-gnu','-municode','-Wl,--subsystem,windows','-Wl,--stack,8388608',
                     '-O2','-Wall','-Wextra','-Werror','-DRERIFF_VERSION="'+version+'"',str(root/'NativeLauncher/installer.c'),str(resource),
                     '-o',str(output/'ReRiff-Setup.exe'),'-lcomdlg32','-lcomctl32','-lshell32','-luser32','-lgdi32','-lwininet','-ladvapi32','-static'],check=True,env=env)
 if args.component in ('all', 'client'):

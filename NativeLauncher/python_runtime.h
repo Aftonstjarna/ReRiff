@@ -21,14 +21,29 @@ static BOOL private_python_ready(const WCHAR *root){
     static const char *hashes[]={"7c2fc2b303a4ee3cc14cc17b47bc6e8bca98c78792edd123b846a560da44b203","26026530507a7389e7892ce130e7c1753b32a2df03ec3721d45ad8c1705d40eb","58af5bf33dcfdedf72f60b0926fdb619cc2960c9d4200677531d35f626c8ee24"};
     WCHAR name[CAP];for(int i=0;i<3;i++){if(_snwprintf(name,CAP,L"%ls\\%ls",root,names[i])<0||!python_file_hash(name,hashes[i]))return FALSE;}return TRUE;
 }
-static void python_remove_stage(const WCHAR *root){
-    WCHAR pattern[CAP],path[CAP];if(_snwprintf(pattern,CAP,L"%ls\\*",root)<0)return;
+static BOOL python_remove_stage_inner(const WCHAR *root,unsigned depth){
+    if(depth>64)return FALSE;
+    size_t length=wcslen(root);
+    WCHAR *pattern=(WCHAR *)HeapAlloc(GetProcessHeap(),0,(length+3)*sizeof(WCHAR));
+    if(!pattern)return FALSE;
+    wcscpy(pattern,root);wcscat(pattern,L"\\*");
     WIN32_FIND_DATAW data;HANDLE list=FindFirstFileW(pattern,&data);
-    if(list!=INVALID_HANDLE_VALUE){do{if(!wcscmp(data.cFileName,L".")||!wcscmp(data.cFileName,L".."))continue;
-        if(_snwprintf(path,CAP,L"%ls\\%ls",root,data.cFileName)<0)continue;
-        if(data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY){if(data.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)RemoveDirectoryW(path);else python_remove_stage(path);}else DeleteFileW(path);
-    }while(FindNextFileW(list,&data));FindClose(list);}RemoveDirectoryW(root);
+    HeapFree(GetProcessHeap(),0,pattern);
+    if(list==INVALID_HANDLE_VALUE){RemoveDirectoryW(root);return TRUE;}
+    do{
+        if(!wcscmp(data.cFileName,L".")||!wcscmp(data.cFileName,L".."))continue;
+        size_t child_length=length+1+wcslen(data.cFileName)+1;
+        WCHAR *child=(WCHAR *)HeapAlloc(GetProcessHeap(),0,child_length*sizeof(WCHAR));
+        if(!child){FindClose(list);return FALSE;}
+        _snwprintf(child,child_length,L"%ls\\%ls",root,data.cFileName);child[child_length-1]=0;
+        if((data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)&&!(data.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT))
+            python_remove_stage_inner(child,depth+1);
+        else DeleteFileW(child);
+        HeapFree(GetProcessHeap(),0,child);
+    }while(FindNextFileW(list,&data));
+    FindClose(list);RemoveDirectoryW(root);return TRUE;
 }
+static void python_remove_stage(const WCHAR *root){python_remove_stage_inner(root,0);}
 static BOOL python_download(const WCHAR *destination){
     HINTERNET internet=InternetOpenW(L"ReRiff Python setup",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);if(!internet)return FALSE;
     DWORD timeout=30000;InternetSetOptionW(internet,INTERNET_OPTION_CONNECT_TIMEOUT,&timeout,sizeof(timeout));InternetSetOptionW(internet,INTERNET_OPTION_RECEIVE_TIMEOUT,&timeout,sizeof(timeout));

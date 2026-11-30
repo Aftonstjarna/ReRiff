@@ -5,6 +5,17 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Raise launcher stack headroom and bound stage removal
+
+- Build the launcher, setup and updater with an 8 MiB Windows stack reserve so
+  the existing 64 KiB path buffers do not overflow the default 1 MiB main thread.
+- Make private-Python stage removal use heap path buffers and a 64-level depth
+  cap instead of two 128 KiB stack buffers per recursion.
+- Checks: launcher/setup/updater build; `test_python_runtime` passes under Wine,
+  including nested stage removal.
+- QA level: 2. Argument quoting, temp-file TOCTOU and UI-thread safety remain
+  open.
+
 ## 2026-11-30 - Stream Windows package extraction and tighten runtime errors
 
 - Extract the Windows server archive in 64 KiB chunks and count actual

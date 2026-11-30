@@ -67,7 +67,8 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Windows package safety | 1 | Streaming extraction cap, explicit self-test errors and process-record handling; 5 tests pass | Native launcher stack/quoting pass pending |
+| Windows package safety | 1 | Streaming extraction cap, explicit self-test errors and process-record handling; 5 tests pass | Remaining launcher quoting/TOCTOU/UI work pending |
+| Launcher stack safety | 2 | Launcher/setup/updater build with 8 MiB stack; bounded heap stage removal; `test_python_runtime` passes under Wine | Live launcher playtest not run |
 | Server security | 1 | 19 unit tests pass for path traversal, file headers, local status, admin gating, credential redaction/logout and request bounds | Container smoke and the remaining native/CI packages pending |
 | Native and managed builds | 2 | Native client `4399a18...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
