@@ -165,13 +165,13 @@ jobs:
           --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
           --component client --output-dir build/client-checks
       - name: Build release client and managed helpers
-        if: github.event_name == 'workflow_call' && inputs.release
+        if: inputs.release
         run: |
           python scripts/build-windows-launcher.py --release --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig" --component client --output-dir build/release-client
           dotnet build ClientConfig/ClientConfig.csproj -c Release -o build/release-client
           dotnet build NewsHeaders/NewsHeaders.csproj -c Release -o build/release-client
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_call' && inputs.release
+        if: inputs.release
         with:
           name: release-client-${{ github.sha }}
           path: build/release-client

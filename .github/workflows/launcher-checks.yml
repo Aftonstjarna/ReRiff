@@ -101,16 +101,16 @@ jobs:
           --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
           --component launcher --output-dir build/launcher-checks
       - name: Build release launcher, setup and updater
-        if: github.event_name == 'workflow_call' && inputs.release
+        if: inputs.release
         run: >-
           python scripts/build-windows-launcher.py --release
           --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
           --output-dir build/release-launcher
       - name: Verify release manifests
-        if: github.event_name == 'workflow_call' && inputs.release
+        if: inputs.release
         run: python scripts/verify-windows-manifests.py --build-dir build/release-launcher
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_call' && inputs.release
+        if: inputs.release
         with:
           name: release-launcher-${{ github.sha }}
           path: build/release-launcher
