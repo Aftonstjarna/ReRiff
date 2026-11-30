@@ -7,6 +7,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 
 
@@ -43,7 +44,7 @@ def main():
     try:
         engine('run','-d','--name',name,'--read-only','--tmpfs','/tmp','--cap-drop=all',
                '--security-opt=no-new-privileges','-p','127.0.0.1::5144','-v',volume+':/data',
-               '-e','RERIFF_BALANCE_CREATOR_REWARD_RATE=2',args.image)
+               '-e','RERIFF_BALANCE_CREATOR_REWARD_RATE=2','-e','RERIFF_ADMIN_TOKEN=smoke-admin',args.image)
         port=engine('port',name,'5144/tcp').splitlines()[0].rsplit(':',1)[1]
         base='http://127.0.0.1:'+port
         ready()
@@ -59,7 +60,12 @@ def main():
         assert policy['balance']['discounts']['diminishing_interval']==5
         assert not policy['capabilities']['progressionEnforced']
         assert engine('exec',name,'id','-u')=='10001'
-        assert request('/admin')[0]==200
+        try:
+            request('/admin')
+            raise AssertionError('admin was exposed without a token')
+        except urllib.error.HTTPError as error:
+            assert error.code==403
+        assert request('/admin',headers={'X-ReRiff-Admin-Token':'smoke-admin'})[0]==200
         request('/classes/News','POST',{'ID':17,'Status':'Active','enTitle':'Normal news','en':'Announcement survives'})
         news=json.loads(request('/classes/News',headers={'X-ReRiff-Client-Version':'0.0.0'})[1])['results']
         assert news[0]['objectId']=='ReRiffServerStatus'
@@ -78,6 +84,18 @@ def main():
         assert status==201
         assert json.loads(data)['url']==base+'/files/container.ghost'
         assert request('/files/container.ghost')[1]==binary
+        with opener.open(base+'/files/container.ghost',timeout=5) as response:
+            assert response.headers['Content-Type']=='application/octet-stream'
+            assert response.headers['Content-Disposition']=='attachment; filename="container.ghost"'
+            assert response.headers['X-Content-Type-Options']=='nosniff'
+            assert response.headers['Content-Security-Policy']=='sandbox'
+        batch=json.loads(request('/batch','POST',{'requests':[{'method':'GET','path':'/classes/../song-catalog'}]})[1])
+        assert 'error' in batch[0]
+        try:
+            request('/files/..%2F..%2Fserver-id','POST',b'x','application/octet-stream')
+            raise AssertionError('path traversal was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code==400
         # Two clients have cached the same source under different server IDs.
         request('/classes/Score','POST',{'Score':54321,'SongID':'second-cache','Owner':'second'})
         manifest={'songs':[{'song_id':song,'sha256':'a'*64,'title':'Shared','artist':'Test'}

@@ -130,7 +130,7 @@ class LocalServer:
     def record(self):
         try:
             return json.loads(self.record_path.read_text())
-        except FileNotFoundError:
+        except (FileNotFoundError, OSError, ValueError):
             return None
 
     def owned(self, record):
@@ -157,7 +157,12 @@ class LocalServer:
         try:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(self.address+'/reriff-local/status', timeout=.5) as response:
-                return json.load(response).get('token') == record['token']
+                data = json.load(response)
+                expected = record.get('instance_id')
+                if expected:
+                    return data.get('instance_id') == expected
+                # Older running servers exposed the stop token here.
+                return data.get('token') == record.get('token')
         except (OSError, ValueError):
             return False
 
@@ -244,7 +249,12 @@ class LocalServer:
             finally:
                 os.close(fd)
         elif self.owned(record):
-            os.kill(record['pid'], signal.SIGTERM)
+            try:
+                os.kill(record['pid'], signal.SIGTERM)
+            except ProcessLookupError:
+                return 'Local server already stopped.'
+            except OSError as error:
+                raise RuntimeError('Could not stop the local server: '+str(error)) from None
         deadline = time.monotonic()+15
         while time.monotonic() < deadline:
             if not self.owned(record):

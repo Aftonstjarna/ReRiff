@@ -109,6 +109,91 @@ class ServerIdentityTests(unittest.TestCase):
                 self.assertEqual(upload.json['url'], 'https://reriff.example.net/files/logging-test.bin')
                 self.assertEqual(logs.exists(), enabled)
 
+
+    def _backend(self):
+        module_spec = importlib.util.spec_from_file_location('security_backend', SERVER / 'riffapi-local.py')
+        backend = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(backend)
+        backend.DATA_DIR = str(self.data)
+        backend.CLASSES_DIR = str(self.data / 'classes')
+        backend.FILES_DIR = str(self.data / 'files')
+        backend.LOG_FILE = str(self.data / 'requests.log')
+        with patch.dict(os.environ, {'RERIFF_MIGRATE_FROM_ORIGIN': ''}):
+            backend.ensure_dirs()
+        return backend
+
+
+
+    def test_request_limits_are_bounded(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        response = client.post('/batch', json={'requests': [
+            {'method': 'GET', 'path': '/classes/Score'} for _ in range(101)]})
+        self.assertEqual(response.status_code, 400)
+        previous = backend.app.config['MAX_CONTENT_LENGTH']
+        try:
+            backend.app.config['MAX_CONTENT_LENGTH'] = 64
+            response = client.post('/files/oversized.bin', data=b'x' * 256)
+            self.assertEqual(response.status_code, 413)
+        finally:
+            backend.app.config['MAX_CONTENT_LENGTH'] = previous
+
+    def test_user_secrets_are_hashed_redacted_and_logout_revokes(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        login = client.get('/login?username=alice&password=secret')
+        self.assertEqual(login.status_code, 200)
+        self.assertIn('sessionToken', login.json)
+        for field in ('password', 'passwordHash', 'passwordSalt'):
+            self.assertNotIn(field, login.json)
+        stored = json.loads(next((self.data / 'classes/_User').glob('*.json')).read_text())
+        self.assertNotIn('password', stored)
+        self.assertIn('passwordHash', stored)
+        for response in (
+                client.get('/classes/_User'),
+                client.get('/classes/_User/' + stored['objectId']),
+                client.post('/batch', json={'requests': [
+                    {'method': 'GET', 'path': '/classes/_User'}]}),
+                client.get('/admin/api/classes/_User')):
+            text = response.get_data(as_text=True)
+            for field in backend.SECRET_USER_FIELDS:
+                self.assertNotIn(field, text)
+        self.assertEqual(client.get('/login?username=alice&password=wrong').status_code, 403)
+        second = client.get('/login?username=alice&password=secret').json['sessionToken']
+        self.assertEqual(client.post('/logout', headers={'X-Parse-Session-Token': second}).status_code, 200)
+        self.assertEqual(client.get('/users/me', headers={'X-Parse-Session-Token': second}).status_code, 404)
+
+    def test_path_traversal_is_rejected(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        self.assertEqual(backend.safe_name('..'), '_')
+        response = client.post('/batch', json={'requests': [
+            {'method': 'GET', 'path': '/classes/../song-catalog'}]})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('error', response.json[0])
+        self.assertGreaterEqual(client.get('/classes/..').status_code, 400)
+        self.assertGreaterEqual(client.post('/files/..%2F..%2Fserver-id', data=b'x').status_code, 400)
+        outside = self.data / 'outside.json'
+        outside.write_text('{}')
+        (self.data / 'files/link.ghost').symlink_to(outside)
+        self.assertGreaterEqual(client.get('/files/link.ghost').status_code, 400)
+        response = client.post('/batch', json={'requests': [
+            {'method': 'POST', 'path': '/classes/SecurityTest', 'body': {'A': 1}}]})
+        self.assertIn('success', response.json[0])
+
+    def test_files_are_attachments_with_nosniff_and_sandbox(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        uploaded = client.post('/files/safe.ghost', data=b'payload', content_type='application/octet-stream')
+        self.assertEqual(uploaded.status_code, 201)
+        response = client.get('/files/safe.ghost')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, b'payload')
+        self.assertEqual(response.headers['Content-Type'], 'application/octet-stream')
+        self.assertEqual(response.headers['Content-Disposition'], 'attachment; filename="safe.ghost"')
+        self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response.headers['Content-Security-Policy'], 'sandbox')
+
     def test_hostnames_expose_same_identity_and_api_is_not_cacheable(self):
         module_spec = importlib.util.spec_from_file_location('identity_backend', SERVER / 'riffapi-local.py')
         backend = importlib.util.module_from_spec(module_spec)

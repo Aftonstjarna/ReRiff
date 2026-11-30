@@ -1,10 +1,12 @@
 """Single-process threaded container backend with persistent storage and traces."""
+import hmac
 import importlib.util
 import logging
 import os
 from pathlib import Path
 import signal
 import sys
+from flask import abort, request
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'packaging'))
 from logging_policy import TimestampWriter
 
@@ -31,7 +33,20 @@ def create_app(data_dir=None, public_url=None, lan_url=None, log_dir=None, trace
         for key, value in (file_origins if file_origins is not None else
                            {'public': public, 'lan': lan}).items() if value
     }
+    backend.TRACE_ENABLED = bool(trace_enabled)
     backend.ensure_dirs()
+
+    def require_admin():
+        if request.path != '/admin' and not request.path.startswith('/admin/'):
+            return
+        if request.remote_addr in ('127.0.0.1', '::1'):
+            return
+        expected = os.environ.get('RERIFF_ADMIN_TOKEN', '')
+        supplied = request.headers.get('X-ReRiff-Admin-Token', '')
+        if not expected or not hmac.compare_digest(supplied, expected):
+            abort(403)
+
+    backend.app.before_request(require_admin)
     balance_spec = importlib.util.spec_from_file_location('reriff_balance', ROOT/'Progression/balance.py')
     balance = importlib.util.module_from_spec(balance_spec)
     balance_spec.loader.exec_module(balance)
@@ -57,7 +72,8 @@ def main():
     app = create_app()
     # One process retains the backend's shared storage lock; Waitress serves
     # concurrent game/admin requests using threads, not independent workers.
-    server = create_server(app, host='0.0.0.0', port=5144, threads=8)
+    server = create_server(app, host='0.0.0.0', port=5144, threads=8,
+                           max_request_body_size=16*1024*1024, channel_timeout=120)
 
     def stop(signum, frame):
         raise KeyboardInterrupt
@@ -66,6 +82,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
     try:
         server.run()
+    except KeyboardInterrupt:
+        pass
     finally:
         server.task_dispatcher.shutdown()
         server.close()
