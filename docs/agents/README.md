@@ -114,7 +114,8 @@ Before merging a client change, confirm the invariants it can affect:
   summary is a lead, not proof.
 - Do not spawn a research lane for a single file, log line or known-fact lookup;
   answer directly. Use at most two parallel lanes for a broad question, each
-  with a distinct angle, file or source scope, and a tool budget. Stop at the
+  with a distinct angle, file or source scope, and a tool budget; this is a
+  research limit, not the recovery coordinator's worker pool. Stop at the
   budget with partial findings and gaps instead of looping.
 - Quote exact bytes, log lines, paths or commands. If lanes conflict or evidence
   is missing, record an explicit Unresolved section.
