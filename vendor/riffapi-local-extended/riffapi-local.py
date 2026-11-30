@@ -22,9 +22,8 @@ Every request is logged to ./data/requests.log and to the console.
 import datetime
 import importlib.util
 import json
-import mimetypes
 import os
-import random
+import secrets
 import re
 import string
 import threading
@@ -88,24 +87,50 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+class InvalidName(ValueError):
+    pass
+
+
 def gen_object_id():
     alphabet = string.ascii_letters + string.digits
-    return "".join(random.choice(alphabet) for _ in range(10))
+    return "".join(secrets.choice(alphabet) for _ in range(10))
 
 
 def safe_name(name):
     """Sanitize a class/file name so it is safe to use as a path component."""
-    name = os.path.basename(str(name))
+    name = str(name).replace("\\", "/").rsplit("/", 1)[-1]
     name = re.sub(r"[^A-Za-z0-9._\-]", "_", name)
-    return name or "_"
+    if not name or name in (".", "..") or name.startswith("."):
+        return "_"
+    return name
+
+
+def safe_component(name):
+    text = str(name)
+    if (not text or text in (".", "..") or text.startswith(".") or
+            "/" in text or "\\" in text or "\x00" in text):
+        raise InvalidName("invalid path component")
+    return safe_name(text)
+
+
+def safe_path(root, name):
+    root_real = os.path.realpath(root)
+    path = os.path.realpath(os.path.join(root_real, name))
+    if os.path.commonpath([root_real, path]) != root_real:
+        raise InvalidName("path escapes storage root")
+    return path
 
 
 def class_dir(cls):
-    return os.path.join(CLASSES_DIR, safe_name(cls))
+    return safe_path(CLASSES_DIR, safe_component(cls))
 
 
 def object_path(cls, object_id):
-    return os.path.join(class_dir(cls), safe_name(object_id) + ".json")
+    return safe_path(class_dir(cls), safe_component(object_id) + ".json")
+
+
+def file_path(filename):
+    return safe_path(FILES_DIR, safe_component(filename))
 
 
 def load_all_objects(cls):
@@ -353,7 +378,10 @@ def include_pointers(obj, include_param):
             ref_cls = value.get("className")
             ref_id = value.get("objectId")
             if ref_cls and ref_id:
-                path = object_path(ref_cls, ref_id)
+                try:
+                    path = object_path(ref_cls, ref_id)
+                except InvalidName:
+                    continue
                 if os.path.isfile(path):
                     try:
                         with open(path, "r", encoding="utf-8") as f:
@@ -383,6 +411,11 @@ def error_response(status, code, message):
     resp = jsonify({"code": code, "error": message})
     resp.status_code = status
     return resp
+
+
+@app.errorhandler(InvalidName)
+def invalid_name(error):
+    return error_response(400, 107, str(error))
 
 
 def apply_field_op(current, op):
@@ -480,9 +513,12 @@ def upload_file(filename):
     data = request.get_data(cache=False)
     if not data:
         return error_response(400, 107, "Empty file upload")
-    name = safe_name(filename)
+    try:
+        name = safe_component(filename)
+        dest = file_path(name)
+    except InvalidName:
+        return error_response(400, 107, "Invalid file name")
     os.makedirs(FILES_DIR, exist_ok=True)
-    dest = os.path.join(FILES_DIR, name)
     with STORAGE_LOCK:
         with open(dest, "wb") as f:
             f.write(data)
@@ -495,8 +531,11 @@ def upload_file(filename):
 
 @app.route("/files/<path:filename>", methods=["GET"])
 def download_file(filename):
-    name = safe_name(filename)
-    path = os.path.join(FILES_DIR, name)
+    try:
+        name = safe_component(filename)
+        path = file_path(name)
+    except InvalidName:
+        return error_response(400, 107, "Invalid file name")
     # The game builds ghost names from its own cached ID plus the selected user.
     # Resolve equivalent IDs on reads; preserve the original upload and URL.
     if not os.path.isfile(path):
@@ -506,22 +545,31 @@ def download_file(filename):
                 aliases = song_aliases()
                 root = aliases.get(parts[0], parts[0])
                 for song_id, canonical in sorted(aliases.items()):
-                    candidate = os.path.join(FILES_DIR, song_id + parts[1])
+                    try:
+                        candidate = file_path(song_id + parts[1])
+                    except InvalidName:
+                        continue
                     if canonical == root and os.path.isfile(candidate):
                         path = candidate
                         break
     if not os.path.isfile(path):
         return error_response(404, 101, "File not found: %s" % name)
-    mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
     with open(path, "rb") as f:
         payload = f.read()
-    return Response(payload, mimetype=mime)
+    resp = Response(payload, mimetype="application/octet-stream")
+    resp.headers["Content-Disposition"] = 'attachment; filename="%s"' % name
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "sandbox"
+    return resp
 
 
 @app.route("/files/<path:filename>", methods=["DELETE"])
 def delete_file(filename):
-    name = safe_name(filename)
-    path = os.path.join(FILES_DIR, name)
+    try:
+        name = safe_component(filename)
+        path = file_path(name)
+    except InvalidName:
+        return error_response(400, 107, "Invalid file name")
     with STORAGE_LOCK:
         if os.path.isfile(path):
             os.remove(path)
@@ -700,9 +748,13 @@ def batch():
         inner_body = item.get("body") or {}
         try:
             parts = [p for p in path.split("/") if p]
+            if any(p in (".", "..") or p.startswith(".") for p in parts):
+                raise InvalidName("invalid batch path")
+            if len(parts) > 3:
+                raise InvalidName("invalid batch path")
             if len(parts) >= 2 and parts[0] == "classes":
-                cls = parts[1]
-                oid = parts[2] if len(parts) > 2 else None
+                cls = safe_component(parts[1])
+                oid = safe_component(parts[2]) if len(parts) > 2 else None
                 if method == "POST" and oid is None:
                     ts = now_iso()
                     with STORAGE_LOCK:
@@ -750,6 +802,8 @@ def batch():
                 results.append({"error": {"code": 107, "error": "Unsupported batch path: %s" % path}})
         except LookupError as ex:
             results.append({"error": {"code": 101, "error": str(ex)}})
+        except InvalidName as ex:
+            results.append({"error": {"code": 107, "error": str(ex)}})
         except Exception as ex:
             results.append({"error": {"code": 1, "error": "Internal error: %s" % ex}})
     return jsonify(results)
@@ -770,7 +824,7 @@ def AppOpened():
 
 def gen_session_token():
     alphabet = string.ascii_letters + string.digits
-    return "r:" + "".join(random.choice(alphabet) for _ in range(28))
+    return "r:" + "".join(secrets.choice(alphabet) for _ in range(28))
 
 
 @app.route("/login", methods=["GET"])

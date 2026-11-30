@@ -61,7 +61,7 @@ class LocalServerLanTests(unittest.TestCase):
 
     def test_lan_cannot_read_control_token_stop_server_or_admin(self):
         app = self.app()
-        app.add_url_rule('/reriff-local/status', 'probe_status', lambda: {'token': 'private-token'})
+        app.add_url_rule('/reriff-local/status', 'probe_status', lambda: {'instance_id': 'private-instance'})
         app.add_url_rule('/reriff-local/stop', 'probe_stop', lambda: {'stopping': True}, methods=['POST'])
         client = app.test_client()
         for endpoint in ['/reriff-local/status', '/reriff-local/stop', '/admin', '/admin/api/overview']:
@@ -70,7 +70,7 @@ class LocalServerLanTests(unittest.TestCase):
                     headers={'Host': '127.0.0.1:5144', 'X-Forwarded-For': '127.0.0.1'},
                     environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
                 self.assertEqual(response.status_code, 403)
-        self.assertEqual(client.get('/reriff-local/status').json, {'token': 'private-token'})
+        self.assertEqual(client.get('/reriff-local/status').json, {'instance_id': 'private-instance'})
         with client.get('/admin') as response:
             self.assertEqual(response.status_code, 200)
         self.assertEqual(client.get('/classes/Version', environ_overrides={'REMOTE_ADDR': '192.0.2.20'}).status_code, 200)
@@ -110,6 +110,10 @@ class LocalServerLanTests(unittest.TestCase):
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with opener.open(address+'/classes/Version', timeout=5) as response:
                     self.assertEqual(response.status, 200)
+                with opener.open('http://127.0.0.1:'+str(port)+'/reriff-local/status', timeout=5) as response:
+                    status = json.load(response)
+                    self.assertNotIn('token', status)
+                    self.assertTrue(status.get('instance_id'))
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     opener.open(address+'/reriff-local/status', timeout=5)
                 self.assertEqual(error.exception.code, 403)

@@ -5,6 +5,23 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Reject path traversal and harden server file responses
+
+- Add strict path components and real-path containment for classes and files.
+  `.`/`..`, leading dots, separators and symlink escapes are rejected; `/batch`
+  rejects traversal components instead of treating `..` as a class.
+- Serve `/files/*` as `application/octet-stream` with `Content-Disposition:
+  attachment`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: sandbox`.
+- Split the local control status into a public `instance_id`; the 64-character
+  stop token is no longer echoed by `/reriff-local/status`. `LocalServer.ready`
+  compares the instance ID and keeps a read-only fallback for older servers.
+- Use `secrets.choice` for object IDs and session tokens.
+- Tests: `scripts.test_server_identity` and `scripts.test_local_server_lan`
+  pass (16 tests); `docker/smoke_test.py` gained traversal and file-header
+  checks but was not run without rebuilding the container.
+- QA level: 1. Container smoke and admin/auth redaction are still open.
+
 ## 2026-11-30 - Make the screen corridor perspective-correct
 
 - The fixed 12% screen corridor hid 39-46 buildings per trace sample and made

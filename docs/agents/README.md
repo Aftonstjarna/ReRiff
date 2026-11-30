@@ -152,6 +152,7 @@ workflow for the full list. For local work, start with the subset below.
 | `NativeLauncher/` UI, installer, updater, runtime | Build with `--component launcher`; build and run the affected `NativeLauncher/test_*.c`; run `scripts/test_client_update.py`, `scripts/test-linux-installer.py` or `scripts/test_native_client.py` when their paths change |
 | `packaging/`, release metadata | `python -m unittest discover -s packaging -p test_release_metadata.py -v`; `scripts/test_client_update.py`; the release workflow for publication |
 | `ServerSync/`, `docker/`, `vendor/` | The container workflow and the protocol/checkpoint tests; `scripts/test_multiplayer_transport.py` or `scripts/test_progression_discovery.py` when the wire format moves |
+| Server paths, files or local control | `python -m unittest scripts.test_server_identity scripts.test_local_server_lan -v`; run `docker/smoke_test.py` against the rebuilt image |
 | `Shared/` | The client and server checks for every consumer |
 | Research notes (wiki) | `bash scripts/publish-research.sh NOTE.md`; the decomp coordinator receives the wiki snapshot for triage |
 | Client trace inspection | `python scripts/inspect_game_state.py --json`; `--check` fails on skipped road chunks or a refusal after the latest prewarm |

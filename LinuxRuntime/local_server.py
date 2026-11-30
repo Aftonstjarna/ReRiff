@@ -157,7 +157,12 @@ class LocalServer:
         try:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(self.address+'/reriff-local/status', timeout=.5) as response:
-                return json.load(response).get('token') == record['token']
+                data = json.load(response)
+                expected = record.get('instance_id')
+                if expected:
+                    return data.get('instance_id') == expected
+                # Older running servers exposed the stop token here.
+                return data.get('token') == record.get('token')
         except (OSError, ValueError):
             return False
 

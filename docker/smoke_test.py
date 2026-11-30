@@ -7,6 +7,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 
 
@@ -78,6 +79,18 @@ def main():
         assert status==201
         assert json.loads(data)['url']==base+'/files/container.ghost'
         assert request('/files/container.ghost')[1]==binary
+        with opener.open(base+'/files/container.ghost',timeout=5) as response:
+            assert response.headers['Content-Type']=='application/octet-stream'
+            assert response.headers['Content-Disposition']=='attachment; filename="container.ghost"'
+            assert response.headers['X-Content-Type-Options']=='nosniff'
+            assert response.headers['Content-Security-Policy']=='sandbox'
+        batch=json.loads(request('/batch','POST',{'requests':[{'method':'GET','path':'/classes/../song-catalog'}]})[1])
+        assert 'error' in batch[0]
+        try:
+            request('/files/..%2F..%2Fserver-id','POST',b'x','application/octet-stream')
+            raise AssertionError('path traversal was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code==400
         # Two clients have cached the same source under different server IDs.
         request('/classes/Score','POST',{'Score':54321,'SongID':'second-cache','Owner':'second'})
         manifest={'songs':[{'song_id':song,'sha256':'a'*64,'title':'Shared','artist':'Test'}
