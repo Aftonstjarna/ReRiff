@@ -33,6 +33,14 @@ at the road point's depth, so a distant side object gets a much narrower
 horizontal tolerance. The 2 s hold remains for real hits. It needs a playtest;
 the trace reports `screen_camera=1` when the camera pose was available.
 
+## Stable release gate
+
+Before promoting any prerelease to stable, run the optimization pass in
+`docs/agents/stable-release-optimization.md`: launcher cold/warm start, game
+launch and load, track generation, mod/font initialization, music search/index
+latency, caches and release payload size. Record medians in `MODLOG.md` and this
+file. Resolve or explicitly accept any regression over 10%.
+
 ## Progression defaults
 
 The client default balance now matches the packaged server: interval discounts,

@@ -33,6 +33,7 @@ Research notes live in the wiki [Research notes](https://github.com/Aftonstjarna
 | Proton and runtime tests | [Proton runtime tests](https://github.com/Aftonstjarna/ReRiff/wiki/Proton-runtime-tests) |
 | Troubleshooting | [Troubleshooting](https://github.com/Aftonstjarna/ReRiff/wiki/Troubleshooting) |
 | Audio analysis and M4A | [Audio analysis and M4A](https://github.com/Aftonstjarna/ReRiff/wiki/Audio-analysis-and-M4A) |
+| Stable release optimization gate | [`stable-release-optimization.md`](stable-release-optimization.md) |
 | Live objective, decisions and next move | [`STATUS-handoff.md`](../../STATUS-handoff.md) |
 | Completed change, tests and QA level | [`MODLOG.md`](../../MODLOG.md) |
 | Feature compatibility, track and mod set | [`compatibility.md`](compatibility.md) |
@@ -51,6 +52,15 @@ matching wiki page instead of adding a repository Markdown file. Push the wiki
 change when the task authorizes publishing documentation; otherwise report the
 proposed page change. A test run, a build result or a live gameplay caveat
 belongs in the task report, not as a new wiki page.
+
+## Stable release gate
+
+Before promoting a prerelease to stable, run the optimization pass in
+[`stable-release-optimization.md`](stable-release-optimization.md). It covers
+launcher cold/warm start, game launch and load times, track generation, mod and
+font initialization, music search/index latency, caches and release payload
+sizes. Record the medians in `MODLOG.md` and `STATUS-handoff.md`; resolve or
+explicitly accept any regression over 10%.
 
 ## Joint projects
 

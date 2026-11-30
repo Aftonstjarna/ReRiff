@@ -1,3 +1,13 @@
+## 2026-11-30 - Adopt a stable-release optimization gate
+
+- Stable promotions now require the optimization pass in
+  `docs/agents/stable-release-optimization.md`: launcher cold/warm start, game
+  launch and load, long-track generation, mod/font initialization, music
+  search/index latency, caches and release payload size.
+- Record medians in `MODLOG.md` and `STATUS-handoff.md`; resolve or explicitly
+  accept any regression over 10% before promoting a prerelease to stable.
+- QA level: 0 (process policy).
+
 ## 2026-11-30 - Stop culling the playable road and allow overhead occluders
 
 - Gate foreign-road chunk hiding behind `[graphics] hide_foreign_road`,
