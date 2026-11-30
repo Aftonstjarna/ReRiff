@@ -26,7 +26,7 @@ for name in selected:
     if not file.exists():urllib.request.urlretrieve(url,file)
     if hashlib.sha256(file.read_bytes()).hexdigest()!=expected:
         raise SystemExit('Checksum failed: '+name)
-if 'zig.tar.xz' in selected:
+if 'zig.tar.xz' in selected and not (args.directory/'zig-x86_64-linux-0.14.1').is_dir():
     with tarfile.open(args.directory/'zig.tar.xz') as archive:
         archive.extractall(args.directory,filter='data')
 print('Verified build inputs: '+', '.join(selected))

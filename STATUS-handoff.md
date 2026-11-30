@@ -7,14 +7,14 @@ move changes.
 
 ## Identity
 
-- Branch: `codex/stabilization`, based on `origin/reriff/experimental-client` at `b34cd8f` (`1.5.0-beta.8`). The security/stability pass lives here; the client worktree remains `codex/experimental-livery-merge`.
-- Client code head: latest commit on this branch, after `1.5.0-beta.8`. No new
-  beta has been generated.
+- Branch: `codex/stabilization`, based on `origin/reriff/experimental-client` at `b34cd8f`. The security/stability pass lives here; the client worktree remains `codex/experimental-livery-merge`.
+- Client code head: latest commit on this branch. `1.5.0-beta.9` is published;
+  the post-beta occluder fixes are dev builds until the next beta.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
-- Installed native `ReRiff.Notify.dll`: `4399a186cf5a97f01e9fd7758344092c4f4d01a63e3adfe2911a1e9b1ae29edc` (perspective screen corridor; previous `8580b5a...`, `9260ff9...`, `c2d46e...`, `88ef463...`, `7026827...`, and the pre-occluder `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`).
-- Installed managed `ReRiff.ClientConfig.dll`: `ff2e73deb5e53ba766740bea6122c907ab089bcc40ffc040b944f37ffe055573` (interval default policy; previous `e3c3...` saved at `/tmp/opencode/ReRiff.ClientConfig.dll.pre-progression`).
-- Installed launcher: `337637870f0aa124076d75834fbc2440064c25c4329a4e1c260f08ed2bcbf2c6`.
+- Installed native `ReRiff.Notify.dll`: `10185385dc677ddb9f0930eb626b76da72ee1afadfdb506aea5f9c3e7b574428` (dev occluder zero-sample filter; beta.9 official `0b75f45e...` backed up in `.bak/versions`).
+- Installed managed `ReRiff.ClientConfig.dll`: `6d1effbed761cc0de1c66e1659d235aa4e128bcd84fb767b5787e5e2f4417323` (beta.9).
+- Installed launcher: `ff3bcff6f4749feef8c261bc59f2d67aa6e1c3d56516329abee1dd1eb101b36d` (beta.9).
 - Installed XInput proxy: `a56522e7f4ad9ab9cad395760e57773a130f26a60ab41cd9c625d0a8232d64cc`.
 - Local mod set: `1967-impala-5`, `police-kot`,
   `pulse-arctic-anime-girl-red-pixli`, `sb-patty-5`, `noto-cjk-font`,

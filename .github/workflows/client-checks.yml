@@ -73,6 +73,10 @@ on:
       - '.github/workflows/client-checks.yml'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -87,6 +91,26 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/release-tools
+          key: release-tools-${{ runner.os }}-${{ hashFiles('packaging/fetch_release_tools.py') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/zig-global
+            ${{ runner.temp }}/zig-local
+          key: zig-${{ runner.os }}-${{ hashFiles('ExperimentalMenu/**', 'NativeLauncher/**', 'Shared/**') }}
+          restore-keys: zig-${{ runner.os }}-
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -140,6 +164,18 @@ jobs:
           python scripts/build-windows-launcher.py
           --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
           --component client --output-dir build/client-checks
+      - name: Build release client and managed helpers
+        if: github.event_name == 'workflow_call' && inputs.release
+        run: |
+          python scripts/build-windows-launcher.py --release --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig" --component client --output-dir build/release-client
+          dotnet build ClientConfig/ClientConfig.csproj -c Release -o build/release-client
+          dotnet build NewsHeaders/NewsHeaders.csproj -c Release -o build/release-client
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_call' && inputs.release
+        with:
+          name: release-client-${{ github.sha }}
+          path: build/release-client
+          retention-days: 7
       - name: Build native regression executables
         run: |
           export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"

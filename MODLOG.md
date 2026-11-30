@@ -1,3 +1,21 @@
+## 2026-11-30 - Accelerate local builds and split the release pipeline
+
+- Add `scripts/dev-install-client.py` for the fast local loop: build only
+  `ReRiff.Notify.dll` / `ReRiff.ClientConfig.dll`, back up the installed copies
+  content-addressed under `.bak/versions`, and install them without packaging.
+- Start the Linux and server build jobs immediately in the release workflow and
+  gate the packaging job on the existing checks. The previous pipeline waited
+  for every check before doing any build.
+- Build release-branded launcher/setup/updater and client DLLs in the reusable
+  check workflows and reuse those artifacts in the release instead of building
+  them twice.
+- Cache the pinned Zig/Python tools, pip, NuGet, Zig object caches, font packs,
+  Windows wheels and AppImage Docker layers between runs.
+- Skip re-extracting an already cached Zig toolchain.
+- Validation: YAML parse and `actionlint` pass; `workflow_dispatch` with
+  `publish=false` pending.
+- QA level: 1.
+
 ## 2026-11-30 - Reject zero-padding road samples from the occluder polyline
 
 - The new `Occluder xyz` trace exposed `road_last=(0,0,0)`: a captured chunk

@@ -148,6 +148,7 @@ workflow for the full list. For local work, start with the subset below.
 | --- | --- |
 | Any client behavior change | Run the behavior gate above; record the QA level in `MODLOG.md` and the track/mod context in `compatibility.md` |
 | `ExperimentalMenu/` native client | Build with `scripts/build-windows-launcher.py --component client`; compile the relevant `ExperimentalMenu/test_*.c`; run the affected native regression under Wine; run `NativeLauncher/test_lastfm.c` when the change touches shared launcher headers |
+| Fast local client loop | `scripts/dev-install-client.py --component notify` builds the native DLL and installs it with content-addressed `.bak/versions` backups; use `--no-install` to build only |
 | `ClientConfig/`, `Managed/`, `NewsHeaders/`, `Patcher/` | Build with `scripts/build-client-config.py`; build the affected `ClientConfig/Tests/*.csproj` smoke project; run it |
 | `NativeLauncher/` UI, installer, updater, runtime | Build with `--component launcher`; build and run the affected `NativeLauncher/test_*.c`; run `scripts/test_client_update.py`, `scripts/test-linux-installer.py` or `scripts/test_native_client.py` when their paths change |
 | `packaging/`, release metadata | `python -m unittest discover -s packaging -p test_release_metadata.py -v`; `scripts/test_client_update.py`; the release workflow for publication |
