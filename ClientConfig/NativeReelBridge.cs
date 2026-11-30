@@ -217,6 +217,10 @@ namespace ReRiff {
                 catch(Exception error){Log("Singleplayer ghost achievement binding unavailable: "+error);}
                 try {ProgressionRank.Configure(game);}
                 catch(Exception error){Log("Permanent Rank binding unavailable; original Rank checks retained: "+error);}
+                try {TempoTrace.Configure(game);}
+                catch(Exception error){Log("Tempo trace unavailable: "+error);}
+                try {SectionTrace.Configure(game);}
+                catch(Exception error){Log("Section trace unavailable: "+error);}
                 try {ProgressionEconomy.Configure(game);}
                 catch(Exception error){Log("Original economy trace unavailable; original amounts retained: "+error);}
                 try {
