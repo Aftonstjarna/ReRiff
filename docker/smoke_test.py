@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real image on an isolated port/volume; leave the live server alone."""
 import argparse
+import base64
 import json
 from pathlib import Path
 import subprocess
@@ -44,7 +45,8 @@ def main():
     try:
         engine('run','-d','--name',name,'--read-only','--tmpfs','/tmp','--cap-drop=all',
                '--security-opt=no-new-privileges','-p','127.0.0.1::5144','-v',volume+':/data',
-               '-e','RERIFF_BALANCE_CREATOR_REWARD_RATE=2','-e','RERIFF_ADMIN_TOKEN=smoke-admin',args.image)
+               '-e','RERIFF_BALANCE_CREATOR_REWARD_RATE=2','-e','RERIFF_ADMIN_TOKEN=smoke-admin',
+               '-e','RERIFF_ADMIN_USER=admin','-e','RERIFF_ADMIN_PASSWORD=smoke-pass',args.image)
         port=engine('port',name,'5144/tcp').splitlines()[0].rsplit(':',1)[1]
         base='http://127.0.0.1:'+port
         ready()
@@ -62,9 +64,18 @@ def main():
         assert engine('exec',name,'id','-u')=='10001'
         try:
             request('/admin')
-            raise AssertionError('admin was exposed without a token')
+            raise AssertionError('admin was exposed without credentials')
         except urllib.error.HTTPError as error:
-            assert error.code==403
+            assert error.code==401
+            assert 'Basic' in error.headers['WWW-Authenticate']
+        wrong='Basic '+base64.b64encode(b'admin:wrong').decode('ascii')
+        try:
+            request('/admin',headers={'Authorization':wrong})
+            raise AssertionError('admin accepted a wrong password')
+        except urllib.error.HTTPError as error:
+            assert error.code==401
+        right='Basic '+base64.b64encode(b'admin:smoke-pass').decode('ascii')
+        assert request('/admin',headers={'Authorization':right})[0]==200
         assert request('/admin',headers={'X-ReRiff-Admin-Token':'smoke-admin'})[0]==200
         request('/classes/News','POST',{'ID':17,'Status':'Active','enTitle':'Normal news','en':'Announcement survives'})
         news=json.loads(request('/classes/News',headers={'X-ReRiff-Client-Version':'0.0.0'})[1])['results']

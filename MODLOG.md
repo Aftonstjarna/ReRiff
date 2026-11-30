@@ -1,3 +1,18 @@
+## 2026-11-30 - Add browser password authentication for the container admin
+
+- The container admin gate now accepts HTTP Basic credentials from
+  `RERIFF_ADMIN_USER` (default `admin`) and `RERIFF_ADMIN_PASSWORD`, so a
+  browser can open `/admin` off loopback without a custom header. Loopback
+  stays exempt and `X-ReRiff-Admin-Token` still works for scripts/proxies.
+- A missing or wrong password returns 401 with a Basic challenge when a
+  password is configured; with no password or token, remote admin stays 403.
+- Pass `RERIFF_ADMIN_USER`, `RERIFF_ADMIN_PASSWORD` and `RERIFF_ADMIN_TOKEN`
+  through `compose.yaml`, and document them in `docker/server.env.example`.
+- Tests: 20 server identity/LAN tests pass; the container smoke test checks
+  the 401 challenge, wrong password, Basic success and token success.
+- QA level: 2. Basic credentials travel with every request, so use HTTPS for
+  public deployments; the live image needs a republish.
+
 ## 2026-11-30 - Prepare the 1.5.0-beta.9 experimental client beta
 
 - Bump `VERSION` to `1.5.0-beta.9` and add the security/stability release

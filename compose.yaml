@@ -8,6 +8,10 @@ services:
       - reriff-data:/data
     environment:
       RERIFF_SERVER_PASSWORD: "${RERIFF_SERVER_PASSWORD:-}"
+      # Protect /admin when it is reached from outside the container loopback.
+      RERIFF_ADMIN_TOKEN: "${RERIFF_ADMIN_TOKEN:-}"
+      RERIFF_ADMIN_USER: "${RERIFF_ADMIN_USER:-admin}"
+      RERIFF_ADMIN_PASSWORD: "${RERIFF_ADMIN_PASSWORD:-}"
       RERIFF_PROGRESSION_MODE: "${RERIFF_PROGRESSION_MODE:-disabled}"
       RERIFF_PUBLIC_URL: "${RERIFF_PUBLIC_URL:-}"
       RERIFF_LAN_URL: "${RERIFF_LAN_URL:-}"

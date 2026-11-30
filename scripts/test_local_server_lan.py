@@ -1,4 +1,5 @@
 """Quick-deploy LAN data sharing and host-only control boundaries."""
+import base64
 import importlib.util
 import json
 import os
@@ -42,23 +43,44 @@ class LocalServerLanTests(unittest.TestCase):
 
 
     def test_container_admin_requires_token_off_loopback(self):
-        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': ''}):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': ''}):
             app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
                                           lan_url='http://192.0.2.10:5144', trace_enabled=False)
             response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
             self.assertEqual(response.status_code, 403)
-        traced = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
-                                         lan_url='http://192.0.2.10:5144', trace_enabled=True,
-                                         log_dir=self.stage/'trace-logs')
-        response = traced.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
-        self.assertEqual(response.status_code, 403)
-        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': 'admin-token'}):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': ''}):
+            traced = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                             lan_url='http://192.0.2.10:5144', trace_enabled=True,
+                                             log_dir=self.stage/'trace-logs')
+            response = traced.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 403)
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': 'admin-token', 'RERIFF_ADMIN_PASSWORD': ''}):
             app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
                                           lan_url='http://192.0.2.10:5144', trace_enabled=False)
             response = app.test_client().get('/admin', headers={'X-ReRiff-Admin-Token': 'admin-token'},
                                              environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
             self.assertEqual(response.status_code, 200)
             response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 200)
+
+    def test_container_admin_accepts_browser_password_off_loopback(self):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': 'admin-pass',
+                                     'RERIFF_ADMIN_USER': 'admin'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            client = app.test_client()
+            response = client.get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 401)
+            self.assertIn('Basic', response.headers['WWW-Authenticate'])
+            wrong = 'Basic ' + base64.b64encode(b'admin:wrong').decode('ascii')
+            response = client.get('/admin', headers={'Authorization': wrong},
+                                  environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 401)
+            right = 'Basic ' + base64.b64encode(b'admin:admin-pass').decode('ascii')
+            response = client.get('/admin', headers={'Authorization': right},
+                                  environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 200)
+            response = client.get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
             self.assertEqual(response.status_code, 200)
 
     def test_lan_and_loopback_share_records_and_reachable_file_links(self):
