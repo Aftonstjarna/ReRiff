@@ -41,6 +41,34 @@ class LocalServerLanTests(unittest.TestCase):
             return serve.create_lan_app(factory, self.local)
 
 
+    def test_logging_channel_without_server_ini(self):
+        self.local.root.mkdir(parents=True, exist_ok=True)
+        (self.local.root/'client-channel.ini').write_text('[client]\nchannel=experimental\n')
+        self.assertTrue(local_server.logging_enabled(self.local.root))
+
+    def test_corrupt_process_record_is_ignored(self):
+        self.local.control.mkdir(parents=True, exist_ok=True)
+        self.local.record_path.write_text('{broken')
+        self.assertIsNone(self.local.record())
+        self.assertEqual(self.local.status(), 'uninstalled')
+        self.assertIn('No server', self.local.stop())
+        with self.assertRaisesRegex(RuntimeError, 'Install'):
+            self.local.start()
+
+    @unittest.skipUnless(hasattr(os, 'pidfd_open') and hasattr(local_server.signal, 'pidfd_send_signal'), 'pidfd unavailable')
+    def test_stop_handles_exited_process(self):
+        with patch.object(self.local, 'record', return_value={'pid': 123}), \
+             patch.object(self.local, 'owned', return_value=True), \
+             patch.object(os, 'pidfd_open', side_effect=ProcessLookupError):
+            self.assertEqual(self.local.stop(), 'Local server already stopped.')
+
+    def test_error_message_removes_carriage_returns(self):
+        result = self.stage/'result.ini'
+        with patch.object(sys, 'argv', ['local_server.py', 'status', '--root', str(self.local.root), '--result', str(result)]), \
+             patch.object(local_server.LocalServer, 'status', side_effect=ValueError('bad\r\nmessage')):
+            self.assertEqual(local_server.main(), 1)
+        self.assertIn('message=bad  message', result.read_text(encoding='utf-16'))
+
     def test_container_admin_requires_token_off_loopback(self):
         with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': ''}):
             app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',

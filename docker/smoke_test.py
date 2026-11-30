@@ -107,7 +107,21 @@ def main():
                 scores=json.loads(request('/classes/Score?'+where)[1])['results']
                 assert [row['Score'] for row in scores]==[54321,12345]
         shared_scores()
-        request('/login?username=container-test&password=TRACE_SECRET')
+        login=json.loads(request('/login?username=container-test&password=TRACE_SECRET')[1])
+        token=login['sessionToken']
+        users=request('/classes/_User')[1].decode()
+        assert all(field not in users for field in ('password', 'sessionToken', 'passwordHash', 'passwordSalt'))
+        assert request('/logout','POST',{},headers={'X-Parse-Session-Token':token})[0]==200
+        try:
+            request('/users/me',headers={'X-Parse-Session-Token':token})
+            raise AssertionError('logout did not revoke token')
+        except urllib.error.HTTPError as error:
+            assert error.code==404
+        try:
+            request('/files/oversized','POST',b'x'*(16*1024*1024+1),'application/octet-stream')
+            raise AssertionError('oversized upload was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code==413
         engine('exec',name,'python','/app/docker/healthcheck.py')
         engine('restart',name)
         # Engines may reassign an ephemeral host port on restart.

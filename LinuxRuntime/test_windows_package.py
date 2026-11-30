@@ -1,5 +1,8 @@
 """Windows package rollback and ownership checks, also run on Microsoft Windows."""
 import os
+import io
+import stat
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -44,7 +47,7 @@ class WindowsPackageTest(unittest.TestCase):
                 archive.writestr(info,b'unsafe')
 
     def test_rejects_unsafe_windows_paths_without_replacing_application_or_data(self):
-        for name in ('../escape','C:/escape','server\\escape','NUL.txt','server/name.','ENTRY.PY'):
+        for name in ('../escape','C:/escape','server\\escape','NUL.txt','server/name.','ENTRY.PY','bad?.txt','bad<name','bad|name','bad\x01name','bad\x7fname','COM9.log'):
             with self.subTest(name=name):
                 self.bundle((name,))
                 with self.assertRaisesRegex(ValueError,'Unsafe'):
@@ -52,6 +55,45 @@ class WindowsPackageTest(unittest.TestCase):
                 self.assertEqual(self.server.image.read_bytes(),b'previous application')
                 self.assertEqual(self.saved.read_bytes(),b'saved scores')
         self.assertFalse(list(self.server.root.glob('.windows-server-*')))
+
+    def test_rejects_symlinks_and_file_directory_collisions(self):
+        for entries in (('nested', 'nested/child'), ('nested/child', 'NESTED'), ('server',)):
+            with self.subTest(entries=entries):
+                self.bundle(entries)
+                with self.assertRaisesRegex(ValueError, 'Unsafe'):
+                    windows_package.install(self.server, self.archive)
+        self.bundle()
+        with zipfile.ZipFile(self.archive, 'a') as archive:
+            link = zipfile.ZipInfo('link')
+            link.create_system = 3
+            link.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(link, 'target')
+        with self.assertRaisesRegex(ValueError, 'Unsafe'):
+            windows_package.install(self.server, self.archive)
+
+    def test_stream_limit_counts_actual_bytes_across_members(self):
+        self.bundle(('bomb',))
+        original_open = zipfile.ZipFile.open
+        def lying_open(bundle, name, *args, **kwargs):
+            if isinstance(name, zipfile.ZipInfo) and name.filename == 'bomb':
+                return io.BytesIO(b'x' * 100)
+            return original_open(bundle, name, *args, **kwargs)
+        with mock.patch.object(windows_package, 'MAX_EXTRACTED_BYTES', 150), \
+             mock.patch.object(zipfile.ZipFile, 'open', lying_open):
+            with self.assertRaisesRegex(ValueError, 'too large'):
+                windows_package.install(self.server, self.archive)
+        self.assertEqual(self.server.image.read_bytes(), b'previous application')
+
+    def test_rejects_archive_with_forged_uncompressed_size(self):
+        with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('bomb', b'x' * (256 * 1024))
+        data = bytearray(self.archive.read_bytes())
+        central = data.index(b'PK\x01\x02')
+        struct.pack_into('<I', data, central + 24, 1)
+        self.archive.write_bytes(data)
+        with self.assertRaises((ValueError, zipfile.BadZipFile)):
+            windows_package.install(self.server, self.archive)
+        self.assertEqual(self.server.image.read_bytes(), b'previous application')
 
     def test_failed_self_test_preserves_previous_install(self):
         self.bundle()
