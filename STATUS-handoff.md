@@ -20,6 +20,11 @@ move changes.
   `pulse-arctic-anime-girl-red-pixli`, `sb-patty-5`, `noto-cjk-font`,
   `noto-latin-font`, `reriff-assets`, plus `car-slots.ini`.
 
+## Audit fixes (2026-11-30)
+
+- `codex/audit-fixes` is based on `8124845`. Server path, pointer redaction, request limits, trace retention and catalog durability have focused fixes. The 19 identity and LAN tests pass at QA level 1. The isolated container image builds; smoke is blocked because Podman cannot write its runtime lock under `/run/user/1000`.
+- Git metadata for this worktree is inside the owner checkout, so the requested prohibition on touching that checkout prevents committing here.
+
 ## Objective
 
 The 30 m corridor flicker was resolved, but the near-building band (up to 22 m

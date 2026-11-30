@@ -1,3 +1,8 @@
+## 2026-11-30 - Fix remaining server audit gaps
+
+- Reject symlinks and invalid pointer paths, redact included user records, enforce the Flask body limit, limit trace storage, remove credential-bearing upstream request logs, and fsync catalog writes.
+- Checks: `python3 -m py_compile` on the edited Python files; `python -m unittest scripts.test_server_identity scripts.test_local_server_lan` (19 passed, pinned temporary environment). Isolated Podman image build passed; container smoke could not start because the Podman runtime lock is read-only. QA level 1.
+
 ## 2026-11-30 - Prepare the 1.5.0-beta.9 experimental client beta
 
 - Bump `VERSION` to `1.5.0-beta.9` and add the security/stability release
