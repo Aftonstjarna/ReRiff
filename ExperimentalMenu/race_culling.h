@@ -1656,6 +1656,17 @@ static void race_culling_sign_tick(BYTE *base){
  * tickBlocks resolves each block's elVisual through strip+164; force those
  * visuals after the original tick so distance-based hiding cannot remove the
  * road surface. The strip vector is trackManager+2720 (clearTrackPhys). */
+/* Types 11/12 are arch/gate strips with blocks around the whole span. Their
+ * individual visual origins sit beside or above the road, so hiding only the
+ * blocks that pass the lateral test leaves the rest of the arch on screen.
+ * Treat the strip as one structure when its local progress reaches the car. */
+static BOOL race_structure_strip_near(BYTE *strip,BYTE *blocks,BYTE *end){
+    if(!strip||!blocks||!end||end<=blocks)return FALSE;
+    int cursor=*((int *)(strip+56)),cursor_b=*((int *)(strip+60));
+    if(cursor_b>0&&cursor_b<cursor)cursor=cursor_b;
+    float first=*((float *)(blocks+76)),last=*((float *)((end-88)+76));
+    return cursor>=first-20.0f&&cursor<=last+20.0f;
+}
 static void race_culling_strips(BYTE *base){
     static BYTE seen[10000];
     race_culling_strip_count=race_culling_strip_block_count=race_culling_strip_forced=0;
@@ -1755,6 +1766,7 @@ static void race_culling_strips(BYTE *base){
             ||((size_t)(blocks_end-blocks)%88)||!readable(blocks,(size_t)(blocks_end-blocks)))continue;
         void **visuals=*(void ***)(strip+164);
         if(!visuals||!readable(visuals,4))continue;
+        BOOL structure_strip_hide=(type==11||type==12)&&race_structure_strip_near(strip,blocks,blocks_end);
         unsigned strip_blocks=0,strip_unique=0;BYTE strip_seen[256]={0};
         for(BYTE *block=blocks;block<blocks_end;block+=88){
             int index=*((int *)(block+80));
@@ -1780,7 +1792,7 @@ static void race_culling_strips(BYTE *base){
                 hide=race_occluder_track_hit(visual_pos,3.0f,pad,60.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.02f:0.0f);
             }else if(structure_visual){
                 float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=race_occluder_structure_hit(visual_pos,pad>0.0f?0.02f:0.0f);
+                hide=structure_strip_hide||race_occluder_structure_hit(visual_pos,pad>0.0f?0.02f:0.0f);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
                 hide=race_occluder_track_hit(visual_pos,2.0f,pad,40.0f);

@@ -1,3 +1,15 @@
+## 2026-11-30 - Hide complete type 11/12 arch strips near the car
+
+- Per-block tests hid only the arch blocks whose origin fell inside the band;
+  the rest of the ring remained visible. Type 11/12 strips now hide as one
+  structure when their local progress reaches the car (20-block lead-in/trail),
+  with the per-visual test as a fallback.
+- Added `race_structure_strip_near` and a native test for the local-progress
+  window.
+- The reported clip was paused/free-camera (`paused=1`); the occluder follows
+  the car's road, not an arbitrary photo camera. Driving replay still needed.
+- QA level: 2. Live driving replay of the 2:11 arch pending.
+
 ## 2026-11-30 - Cull track arches and narrow the ordinary building band
 
 - The candidate trace identified the 2:11 obstruction as strip types 11/12:

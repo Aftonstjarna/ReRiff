@@ -130,6 +130,15 @@ int main(void){
     float wide_origin[3]={18,0,50};
     CHECK(!race_occluder_screen_hit(wide_origin,0.0f));
     CHECK(race_occluder_screen_hit_extra(wide_origin,0.0f,24.0f));
+    BYTE arch_strip[424]={0},arch_blocks[2*88]={0};
+    *((int *)(arch_strip+56))=50;
+    *((float *)(arch_blocks+76))=40.0f;
+    *((float *)(arch_blocks+88+76))=60.0f;
+    CHECK(race_structure_strip_near(arch_strip,arch_blocks,arch_blocks+2*88));
+    *((int *)(arch_strip+56))=10;
+    CHECK(!race_structure_strip_near(arch_strip,arch_blocks,arch_blocks+2*88));
+    *((int *)(arch_strip+56))=90;
+    CHECK(!race_structure_strip_near(arch_strip,arch_blocks,arch_blocks+2*88));
     RaceRoadChunk protected_chunk={0},behind_chunk={0},outside_chunk={0};
     protected_chunk.start_block=100;protected_chunk.end_block=156;
     behind_chunk.start_block=0;behind_chunk.end_block=56;
