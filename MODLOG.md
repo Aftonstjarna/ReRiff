@@ -5,6 +5,19 @@ level reached and what is still unverified. QA levels are defined in `AGENTS.md`
 User-facing release text stays in `RELEASE-NOTES.md`; live state is in
 `STATUS-handoff.md`.
 
+## 2026-11-30 - Bound request bodies and make local writes durable
+
+- Cap request bodies at 16 MiB in Flask and Waitress, cap batch operations at
+  100, query `limit` at 10,000 and regex patterns at 256 characters.
+- Skip tracing `GET /` healthchecks.
+- Write stored objects and uploaded files through the fsynced atomic writer;
+  read a single object by its path instead of scanning the class directory.
+- Catch `KeyboardInterrupt` in the container entrypoint so `docker stop` can
+  exit cleanly.
+- Tests: 19 server identity and LAN tests pass, including the new size/batch
+  bounds. Container smoke still needs a rebuilt image.
+- QA level: 1. Remaining native launcher and CI packages are open.
+
 ## 2026-11-30 - Gate admin and protect user credentials
 
 - Container `/admin` and `/admin/api/*` now require loopback or an explicit

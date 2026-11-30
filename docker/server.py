@@ -72,7 +72,8 @@ def main():
     app = create_app()
     # One process retains the backend's shared storage lock; Waitress serves
     # concurrent game/admin requests using threads, not independent workers.
-    server = create_server(app, host='0.0.0.0', port=5144, threads=8)
+    server = create_server(app, host='0.0.0.0', port=5144, threads=8,
+                           max_request_body_size=16*1024*1024, channel_timeout=120)
 
     def stop(signum, frame):
         raise KeyboardInterrupt
@@ -81,6 +82,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
     try:
         server.run()
+    except KeyboardInterrupt:
+        pass
     finally:
         server.task_dispatcher.shutdown()
         server.close()

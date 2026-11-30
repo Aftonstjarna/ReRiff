@@ -80,7 +80,8 @@ def main():
     app = create_lan_app(backend.create_app, server)
     app.add_url_rule('/reriff-local/status', 'reriff_local_status', lambda: {'instance_id': instance_id})
     from waitress import create_server
-    http = create_server(app, sockets=[listener], threads=8)
+    http = create_server(app, sockets=[listener], threads=8,
+                         max_request_body_size=16*1024*1024, channel_timeout=120)
     if os.name == 'nt':
         from flask import request, abort
         def shutdown():

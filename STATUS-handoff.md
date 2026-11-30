@@ -67,7 +67,7 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Server security | 1 | 18 unit tests pass for path traversal, file headers, local status, admin gating and credential redaction/logout | Container smoke and the remaining native/CI packages pending |
+| Server security | 1 | 19 unit tests pass for path traversal, file headers, local status, admin gating, credential redaction/logout and request bounds | Container smoke and the remaining native/CI packages pending |
 | Native and managed builds | 2 | Native client `4399a18...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
 | Per-car paint names | 3 | `CarComposerSmoke` proves unique tokens; stock Common bank byte-identical | Garage text not yet confirmed in a playtest |

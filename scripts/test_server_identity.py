@@ -123,6 +123,21 @@ class ServerIdentityTests(unittest.TestCase):
         return backend
 
 
+
+    def test_request_limits_are_bounded(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        response = client.post('/batch', json={'requests': [
+            {'method': 'GET', 'path': '/classes/Score'} for _ in range(101)]})
+        self.assertEqual(response.status_code, 400)
+        previous = backend.app.config['MAX_CONTENT_LENGTH']
+        try:
+            backend.app.config['MAX_CONTENT_LENGTH'] = 64
+            response = client.post('/files/oversized.bin', data=b'x' * 256)
+            self.assertEqual(response.status_code, 413)
+        finally:
+            backend.app.config['MAX_CONTENT_LENGTH'] = previous
+
     def test_user_secrets_are_hashed_redacted_and_logout_revokes(self):
         backend = self._backend()
         client = backend.app.test_client()

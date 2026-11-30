@@ -34,6 +34,7 @@ import urllib.parse
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 app = Flask(__name__)
+app.config.setdefault('MAX_CONTENT_LENGTH', 16 * 1024 * 1024)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("RERIFF_DATA_DIR") or os.environ.get("RIFFAPI_DATA_DIR") or os.path.join(BASE_DIR, "data")
@@ -157,10 +158,7 @@ def store_object(cls, obj):
     d = class_dir(cls)
     os.makedirs(d, exist_ok=True)
     path = object_path(cls, obj["objectId"])
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False)
-    os.replace(tmp, path)
+    _identity_module.atomic_write(path, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
 def delete_stored_object(cls, object_id):
@@ -237,6 +235,8 @@ def condition_matches(value, present, cond):
                     return False
             elif op == "$regex":
                 if not present or not isinstance(value, str):
+                    return False
+                if not isinstance(operand, str) or len(operand) > 256:
                     return False
                 flags = re.IGNORECASE if "i" in str(cond.get("$options") or "") else 0
                 try:
@@ -421,6 +421,11 @@ def invalid_name(error):
     return error_response(400, 107, str(error))
 
 
+@app.errorhandler(413)
+def request_too_large(error):
+    return error_response(413, 107, "Request body too large")
+
+
 def apply_field_op(current, op):
     """Apply a Parse REST operation ({"__op": ...}) to a current value."""
     kind = op.get("__op")
@@ -526,8 +531,7 @@ def upload_file(filename):
         return error_response(400, 107, "Invalid file name")
     os.makedirs(FILES_DIR, exist_ok=True)
     with STORAGE_LOCK:
-        with open(dest, "wb") as f:
-            f.write(data)
+        _identity_module.atomic_write(dest, data)
     url = "%s/files/%s" % (host_base(), urllib.parse.quote(name))
     log_line("  stored file %s (%d bytes)" % (name, len(data)))
     resp = jsonify({"url": url, "name": name})
@@ -651,6 +655,8 @@ def query_class(cls):
         limit = 100
     if limit < 0:
         limit = 1000000
+    if limit > 10000:
+        limit = 10000
 
     page = filtered[skip:skip + limit]
     page = [redact_object(cls, include_pointers(project_keys(o, args.get("keys")), args.get("include"))) for o in page]
@@ -692,12 +698,16 @@ def create_class(cls):
 
 @app.route("/classes/<cls>/<object_id>", methods=["GET"])
 def get_class_object(cls, object_id):
-    with STORAGE_LOCK:
-        objs = load_all_objects(cls)
-    for o in objs:
-        if o.get("objectId") == object_id:
-            return jsonify(redact_object(cls, o))
-    return error_response(404, 101, "Object not found for get.")
+    path = object_path(cls, object_id)
+    try:
+        with STORAGE_LOCK:
+            with open(path, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+    except FileNotFoundError:
+        return error_response(404, 101, "Object not found for get.")
+    except (OSError, ValueError):
+        return error_response(500, 1, "Stored object could not be read")
+    return jsonify(redact_object(cls, obj))
 
 
 @app.route("/classes/<cls>/<object_id>", methods=["PUT"])
@@ -746,6 +756,8 @@ def batch():
     requests_list = body.get("requests")
     if not isinstance(requests_list, list):
         return error_response(400, 107, "Missing 'requests' array")
+    if len(requests_list) > 100:
+        return error_response(400, 107, "Too many batch requests")
 
     results = []
     for item in requests_list:
