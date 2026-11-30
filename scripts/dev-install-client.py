@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
+DIAGNOSTIC_CLIENT_HASH = '2ef0e30c3bb8903c15f43772a8ec32fe65da1c0dda663dda009388fa4717cfe9'
 DEFAULTS = (
     Path.home()/'.local/share/Steam/steamapps/common/Riff Racer',
     Path.home()/'.steam/steam/steamapps/common/Riff Racer',
@@ -58,6 +59,19 @@ def find_game(explicit):
         if (resolved/'Game.exe').is_file():
             return resolved
     raise SystemExit('Could not find a Riff Racer folder; pass --game /path/to/Riff Racer')
+
+
+def traces_enabled(game):
+    try:
+        text = (game/'client.ini').read_text(encoding='utf-8-sig', errors='replace')
+    except OSError:
+        return False
+    for line in text.splitlines():
+        key, _, value = line.partition('=')
+        if key.strip().lower() in ('trace_sections', 'trace_tempo'):
+            if value.strip().lower() in ('1', 'true', 'yes', 'on'):
+                return True
+    return False
 
 
 def game_running(game):
@@ -134,6 +148,12 @@ def main():
 
     if not args.force and game_running(game):
         raise SystemExit('Game.exe appears to be running; close it or use --force.')
+
+    if not args.force and args.component in ('clientconfig', 'both'):
+        current = game/'ReRiff.ClientConfig.dll'
+        if traces_enabled(game) or (current.is_file() and digest(current) == DIAGNOSTIC_CLIENT_HASH):
+            raise SystemExit('Refusing to replace the analysis-dump ReRiff.ClientConfig.dll; '//
+                             'use --component notify to keep the diagnostic helper, or --force.')
 
     for source in built:
         target = game/source.name

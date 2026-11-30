@@ -1,3 +1,16 @@
+## 2026-11-30 - Preserve the analysis-dump diagnostics on their own branch
+
+- `codex/analysis-dump` at `3d3d6e2` carries `SectionTrace.cs`, `TempoTrace.cs`,
+  the `NativeReelBridge` wiring and the build-script/csproj inclusion; `dfb1b17`
+  adds `reports/ANALYSIS-DUMP-HANDOFF.md`.
+- The installed diagnostic `ReRiff.ClientConfig.dll` is `2ef0e30c...` and both
+  trace switches are enabled in `client.ini`. Dump files stay outside the
+  repository.
+- `scripts/dev-install-client.py` now refuses to replace the diagnostic helper
+  unless `--component notify` or `--force` is used.
+- QA level: 1 (documented and preserved; diagnostic capture already validated in
+  the handoff).
+
 ## 2026-11-30 - Hide complete type 11/12 arch strips near the car
 
 - Per-block tests hid only the arch blocks whose origin fell inside the band;

@@ -20,6 +20,19 @@ move changes.
   `pulse-arctic-anime-girl-red-pixli`, `sb-patty-5`, `noto-cjk-font`,
   `noto-latin-font`, `reriff-assets`, plus `car-slots.ini`.
 
+## Analysis-dump diagnostics
+
+- Source of truth: branch `codex/analysis-dump` at `3d3d6e2`, with the handoff
+  document `reports/ANALYSIS-DUMP-HANDOFF.md` at `dfb1b17`. It adds opt-in
+  `SectionTrace.cs` / `TempoTrace.cs` capture for the track-generation pipeline.
+- The installed diagnostic `ReRiff.ClientConfig.dll` is
+  `2ef0e30c3bb8903c15f43772a8ec32fe65da1c0dda663dda009388fa4717cfe9`;
+  `client.ini` currently enables `trace_sections=1` and `trace_tempo=true`.
+- Keep `analysis-dump/` and its commercial-audio derivatives out of the
+  repository. While diagnostics are installed, use
+  `scripts/dev-install-client.py --component notify`; the script refuses to
+  replace the diagnostic helper without `--force`.
+
 ## Objective
 
 The 30 m corridor flicker was resolved, but the near-building band (up to 22 m
