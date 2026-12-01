@@ -30,9 +30,17 @@ on:
       - 'scripts/test_progression_discovery.py'
       - 'scripts/list-high-star-songs.py'
       - 'scripts/test_list_high_star_songs.py'
+      - 'scripts/test_inspect_game_state.py'
+      - 'scripts/inspect_game_state.py'
+      - 'scripts/test_loose_mod_package.py'
+      - 'scripts/package-loose-mod.py'
+      - 'scripts/test_native_archive.py'
       - 'Progression/**'
       - 'images/reriff-prestige-achievement.png'
       - 'packaging/core/**'
+      - 'packaging/native_archive.py'
+      - 'packaging/test_logging_policy.py'
+      - 'packaging/logging_policy.py'
       - 'VERSION'
       - 'packaging/fetch_release_tools.py'
       - '.github/workflows/client-checks.yml'
@@ -65,9 +73,17 @@ on:
       - 'scripts/test_progression_discovery.py'
       - 'scripts/list-high-star-songs.py'
       - 'scripts/test_list_high_star_songs.py'
+      - 'scripts/test_inspect_game_state.py'
+      - 'scripts/inspect_game_state.py'
+      - 'scripts/test_loose_mod_package.py'
+      - 'scripts/package-loose-mod.py'
+      - 'scripts/test_native_archive.py'
       - 'Progression/**'
       - 'images/reriff-prestige-achievement.png'
       - 'packaging/core/**'
+      - 'packaging/native_archive.py'
+      - 'packaging/test_logging_policy.py'
+      - 'packaging/logging_policy.py'
       - 'VERSION'
       - 'packaging/fetch_release_tools.py'
       - '.github/workflows/client-checks.yml'
@@ -135,6 +151,12 @@ jobs:
           python scripts/test_prestige_artwork.py
       - name: Test high-star cache listing
         run: python scripts/test_list_high_star_songs.py
+      - name: Test self-contained game-state, mod and archive helpers
+        run: |
+          python scripts/test_inspect_game_state.py
+          python scripts/test_loose_mod_package.py
+          python scripts/test_native_archive.py
+          python -m unittest discover -s packaging -p test_logging_policy.py -v
       - name: Build managed client helpers
         run: |
           dotnet build Managed/GhostCacheSmoke.csproj -c Release -o build/client-checks
@@ -182,7 +204,7 @@ jobs:
         run: |
           export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"
           export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/zig-local"
-          for source in ExperimentalMenu/test_ghost_car.c ExperimentalMenu/test_car_fallback.c ExperimentalMenu/test_mod_localization.c ExperimentalMenu/test_car_capacity_trace.c ExperimentalMenu/test_friend_utf8.c ExperimentalMenu/test_recent_track_scroll.c ExperimentalMenu/test_recent_track_stars.c ExperimentalMenu/test_recent_tracks.c ExperimentalMenu/test_lastfm_scrobbler.c ExperimentalMenu/test_main_scale.c ExperimentalMenu/test_display_modes.c ExperimentalMenu/test_ui_scale.c ExperimentalMenu/test_picker_alphabet.c ExperimentalMenu/test_picker_search.c ExperimentalMenu/test_steam_keyboard.c ExperimentalMenu/test_server_config_save.c ExperimentalMenu/test_text_entry.c ExperimentalMenu/test_text_input_queue.c ExperimentalMenu/test_text_entry_overlay.c ExperimentalMenu/test_save_prompt.c ExperimentalMenu/test_prestige_prompt.c ExperimentalMenu/test_progression_domain.c ExperimentalMenu/test_progression_probe.c ExperimentalMenu/test_progression_view.c ExperimentalMenu/test_progression_badge.c ExperimentalMenu/test_progression_achievement_probe.c ExperimentalMenu/test_first_prestige_entry.c ExperimentalMenu/test_progression_rewards.c ExperimentalMenu/test_progression_level_reward.c ExperimentalMenu/test_progression_economy.c ExperimentalMenu/test_progression_rank.c ExperimentalMenu/test_progression_ghost.c ExperimentalMenu/test_track_pool.c ExperimentalMenu/test_retention_trim.c ExperimentalMenu/test_prop_retention.c; do
+          for source in ExperimentalMenu/test_ghost_car.c ExperimentalMenu/test_car_fallback.c ExperimentalMenu/test_mod_localization.c ExperimentalMenu/test_car_capacity_trace.c ExperimentalMenu/test_friend_utf8.c ExperimentalMenu/test_recent_track_scroll.c ExperimentalMenu/test_recent_track_stars.c ExperimentalMenu/test_recent_tracks.c ExperimentalMenu/test_lastfm_scrobbler.c ExperimentalMenu/test_main_scale.c ExperimentalMenu/test_display_modes.c ExperimentalMenu/test_ui_scale.c ExperimentalMenu/test_picker_alphabet.c ExperimentalMenu/test_picker_search.c ExperimentalMenu/test_steam_keyboard.c ExperimentalMenu/test_server_config_save.c ExperimentalMenu/test_text_entry.c ExperimentalMenu/test_text_input_queue.c ExperimentalMenu/test_text_entry_overlay.c ExperimentalMenu/test_save_prompt.c ExperimentalMenu/test_prestige_prompt.c ExperimentalMenu/test_progression_domain.c ExperimentalMenu/test_progression_probe.c ExperimentalMenu/test_progression_view.c ExperimentalMenu/test_progression_badge.c ExperimentalMenu/test_progression_achievement_probe.c ExperimentalMenu/test_first_prestige_entry.c ExperimentalMenu/test_progression_rewards.c ExperimentalMenu/test_progression_level_reward.c ExperimentalMenu/test_progression_economy.c ExperimentalMenu/test_progression_rank.c ExperimentalMenu/test_progression_ghost.c ExperimentalMenu/test_track_pool.c ExperimentalMenu/test_retention_trim.c ExperimentalMenu/test_prop_retention.c ExperimentalMenu/test_customs_unlocks.c ExperimentalMenu/test_cjk_direct.c ExperimentalMenu/test_menu.c; do
             name=$(basename "$source" .c)
             "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig" cc \
               -target x86-windows-gnu -O2 -Wall -Wextra -Werror \

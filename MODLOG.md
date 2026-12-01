@@ -1,3 +1,27 @@
+## 2026-11-30 - Expand CI test discovery with self-contained tests
+
+- Verify every candidate test locally, then wire the passing ones into CI:
+  - `launcher-checks.yml` gains the three native launcher regressions
+    `test_update_details`, `test_update_download_errors` and `test_python_runtime`
+    (compiled `-Wall -Wextra -Werror`, all pass under Wine 11.0).
+  - `client-checks.yml` gains three native client regressions
+    `test_customs_unlocks`, `test_cjk_direct` and `test_menu` plus four stdlib
+    Python suites (`scripts/test_inspect_game_state.py`,
+    `scripts/test_loose_mod_package.py`, `scripts/test_native_archive.py` and
+    `packaging/test_logging_policy.py`), with path filters for the new suites
+    and the modules they import.
+  - `container.yml` runs `scripts/test_server_routing.py` and
+    `packaging/test_logging_policy.py` inside the built image, with path
+    filters for `scripts/server_routing.py` and `packaging/logging_policy.py`.
+- `ExperimentalMenu/test_sign_strips.c` is intentionally left out: it exercises
+  the ahead-sign side strips disabled in `8069617` ("Leave score-zone scrolling
+  rails vanilla"), so its `ctor_calls==4` assertion fails and it no longer
+  reflects shipped behavior.
+- Checks: the 7 native regressions and 5 Python suites all pass locally
+  (Zig 0.14.1 → Wine 11.0, Python 3.12); `yaml.safe_load` and actionlint pass
+  with zero errors; `git diff --check` clean.
+- QA level: 1 (CI test discovery).
+
 ## 2026-11-30 - Pin container base images and harden pip installs
 
 - Pin the `Dockerfile` base images to verified manifest-list digests:
