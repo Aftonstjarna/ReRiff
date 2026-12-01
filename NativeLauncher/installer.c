@@ -20,12 +20,13 @@
 
 static HWND setup_window, path_edit, status_text, progress_bar, install_button;
 static HWND options[5],checkbox_tooltips;
-static BOOL installing=FALSE, completed=FALSE;
+static BOOL installing=FALSE, completed=FALSE, python_consent=FALSE;
 static WCHAR setup_arguments[CAP], selected_game[CAP];
 static int WINAPI setup_prompt(HWND owner,LPCWSTR text,LPCWSTR title,UINT flags){
     (void)owner;(void)title;
-    if((flags&MB_YESNO)==MB_YESNO)return SendMessageW(options[3],BM_GETCHECK,0,0)==BST_CHECKED?IDYES:IDNO; /* Consent was collected before starting. */
-    SetWindowTextW(status_text,text);return IDOK;
+    if((flags&MB_YESNO)==MB_YESNO)return python_consent?IDYES:IDNO; /* Consent was collected on the UI thread before starting. */
+    if(setup_window)PostMessageW(setup_window,WM_APP+3,0,(LPARAM)text); /* Static literal; the UI thread owns status_text. */
+    return IDOK;
 }
 static int install(LPWSTR arguments) {
     WCHAR root[CAP],command[CAP],game[CAP]=L"",log[CAP];
@@ -121,6 +122,7 @@ static LRESULT CALLBACK setup_proc(HWND window,UINT message,WPARAM wparam,LPARAM
                 SendMessageW(options[2],BM_GETCHECK,0,0)==BST_CHECKED?L"--logging":L"--no-logging"};
             if(!rr_cmd_build(setup_arguments,CAP,setup_tokens,6)){
                 SetWindowTextW(status_text,L"The installation command is too long. Choose a shorter game path.");break;}
+            python_consent=SendMessageW(options[3],BM_GETCHECK,0,0)==BST_CHECKED; /* Snapshot on the UI thread; the worker only reads this copy. */
             installing=TRUE;EnableWindow(path_edit,FALSE);EnableWindow(GetDlgItem(window,10),FALSE);EnableWindow(install_button,FALSE);
             for(int i=0;i<5;i++)EnableWindow(options[i],FALSE);
             SetWindowLongPtrW(progress_bar,GWL_STYLE,GetWindowLongPtrW(progress_bar,GWL_STYLE)|PBS_MARQUEE);
@@ -131,6 +133,8 @@ static LRESULT CALLBACK setup_proc(HWND window,UINT message,WPARAM wparam,LPARAM
         }break;
     case WM_APP+1:
         SetWindowTextW(status_text,wparam?L"Installing ReRiff and selected language packs. Please wait...":L"Checking, downloading and verifying private Python. Please wait...");break;
+    case WM_APP+3:
+        SetWindowTextW(status_text,(const WCHAR *)lparam);break;
     case WM_APP+2:
         installing=FALSE;completed=!wparam;SendMessageW(progress_bar,PBM_SETMARQUEE,FALSE,0);
         SetWindowLongPtrW(progress_bar,GWL_STYLE,GetWindowLongPtrW(progress_bar,GWL_STYLE)&~PBS_MARQUEE);

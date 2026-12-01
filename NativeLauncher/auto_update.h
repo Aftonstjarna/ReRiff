@@ -188,7 +188,7 @@ static BOOL check_updates(void) {
     if(!MultiByteToWideChar(CP_UTF8,0,package.filename,-1,filename,256))goto done;
     _snwprintf(sums,CAP,L"%ls\\SHA256SUMS",work);sums[CAP-1]=0;
     _snwprintf(url,CAP,L"https://github.com/Aftonstjarna/ReRiff/releases/download/%ls/SHA256SUMS",release_tag);url[CAP-1]=0;
-    SetWindowTextW(status,L"Downloading and verifying the latest ReRiff update...");
+    post_status(L"Downloading and verifying the latest ReRiff update...");
     if(!update_download(session,url,sums,65535))goto done;
     char filename_u8[256],line[1024],listed[512],sum[65];
     WideCharToMultiByte(CP_UTF8,0,filename,-1,filename_u8,sizeof(filename_u8),NULL,NULL);

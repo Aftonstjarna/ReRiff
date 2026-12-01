@@ -30,6 +30,8 @@
 #include "error_dialog.h"
 #define WM_COMPLETE (WM_APP + 1)
 #define WM_GAME_RUNNING (WM_APP + 2)
+#define WM_STATUS (WM_APP + 3)
+#define WM_PROMPT (WM_APP + 4)
 enum { EXTERNAL=101, FALLBACK, TIMEOUT, POPUP, SAVE, PLAY, LOCAL, EXTERNAL_ONLY, STOP, UPDATE, EXPERIMENTAL, NETWORKING, SKIP_LAUNCHER, AUTO_UPDATE_SKIP, CLOSE_LAUNCHER, CJK_INSTALL, LOGGING, LATIN_INSTALL, UPDATE_DETAILS, LASTFM_ENABLED, LASTFM_PERCENT, LASTFM_LINK, LASTFM_DISCONNECT, LASTFM_SAVE, LASTFM_KEY, LASTFM_SECRET, UNINSTALL, LISTENBRAINZ_TOKEN, LISTENBRAINZ_ENABLED, LISTENBRAINZ_PERCENT, LISTENBRAINZ_SAVE, LISTENBRAINZ_GET_TOKEN, LIBRE_ENABLED, LIBRE_PERCENT, LIBRE_LINK, LIBRE_DISCONNECT, LIBRE_SAVE, LIBRE_CREDENTIAL, GRAPHICS_SAVE, CONTROLS_SAVE, CONTROLS_TRACE, CONTROLS_DEFAULTS, LOG_CATEGORY_BASE=500, CONTROLLER_CAPTURE_BASE=600, KEYBOARD_CAPTURE_BASE=700 };
 #include "branding.h"
 
@@ -41,6 +43,7 @@ static DWORD restart_parent_pid;
 static HWND window, status, external, fallback, timeout_edit, popup, play_button, save_button;
 static HWND only_checkbox, stop_button, update_button, launcher_progress, status_separator, footer_separator;
 static BOOL busy = FALSE, playing = FALSE, checking_update = FALSE, exit_after_game = FALSE;
+static DWORD ui_thread_id;
 static HWND experimental_checkbox;
 static HWND networking_checkbox, skip_checkbox, auto_update_checkbox, close_checkbox;
 static ULONGLONG settings_signature;
@@ -205,6 +208,31 @@ static int wait_for_restart_parent(void) {
 static BOOL external_only(void) {
     WCHAR value[32];GetPrivateProfileStringW(L"server",L"external_only",L"false",value,32,ini);
     return !_wcsicmp(value,L"true")||!wcscmp(value,L"1")||!_wcsicmp(value,L"yes");
+}
+
+/* Post a status update to the UI thread. Workers never touch `status` directly;
+ * procedure() owns the HWND and frees the heap copy. */
+static void post_status(const WCHAR *text) {
+    if (!window || !text) return;
+    size_t length = wcslen(text) + 1;
+    WCHAR *copy = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, length * sizeof(WCHAR));
+    if (!copy) return;
+    wcscpy(copy, text);
+    if (!PostMessageW(window, WM_STATUS, 0, (LPARAM)copy)) HeapFree(GetProcessHeap(), 0, copy);
+}
+
+typedef struct { const WCHAR *text; const WCHAR *title; UINT flags; } launcher_prompt_t;
+
+/* MessageBoxW with a main-thread owner must run on the UI thread. A worker
+ * posts WM_PROMPT and blocks on the answer; the UI thread (or a headless call
+ * with window == NULL) shows the box directly. */
+static int WINAPI launcher_prompt(HWND owner, LPCWSTR text, LPCWSTR title, UINT flags) {
+    (void)owner;
+    if (window && GetCurrentThreadId() != ui_thread_id) {
+        launcher_prompt_t prompt = { text, title, flags };
+        return (int)SendMessageW(window, WM_PROMPT, 0, (LPARAM)&prompt);
+    }
+    return MessageBoxW(window, text, title, flags);
 }
 
 #include "update_progress.h"
@@ -807,6 +835,14 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         if(SendMessageW(close_checkbox,BM_GETCHECK,0,0)==BST_CHECKED){exit_after_game=TRUE;ShowWindow(hwnd,SW_HIDE);return 0;}
         progress_set_bar(launcher_progress,0);SetWindowTextW(status,L"Game running. Keep the launcher open until the game closes.");ShowWindow(window,SW_MINIMIZE);return 0;
     }
+    if (event==WM_STATUS) {
+        if (lp) { SetWindowTextW(status,(const WCHAR *)lp); HeapFree(GetProcessHeap(),0,(void *)lp); }
+        return 0;
+    }
+    if (event==WM_PROMPT) {
+        const launcher_prompt_t *prompt=(const launcher_prompt_t *)lp;
+        return MessageBoxW(hwnd,prompt->text,prompt->title,prompt->flags);
+    }
     if (event==WM_COMPLETE) {
         if(lp==3){MessageBoxW(hwnd,message,L"ReRiff removed",MB_OK|MB_ICONINFORMATION);DestroyWindow(hwnd);return 0;}
         if (lp==2) { DestroyWindow(hwnd);return 0; }
@@ -835,6 +871,7 @@ static DWORD WINAPI automatic_update_worker(LPVOID unused) {
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int show) {
     (void)previous;(void)command;
+    ui_thread_id=GetCurrentThreadId();python_runtime_prompt=launcher_prompt;
     GetModuleFileNameW(NULL,folder,CAP);WCHAR *slash=wcsrchr(folder,L'\\');if (!slash) return 1;*slash=0;
     path(ini,L"server.ini");load_channel();
     BOOL skip=FALSE,selftest=FALSE;int count;LPWSTR *args=CommandLineToArgvW(GetCommandLineW(),&count);

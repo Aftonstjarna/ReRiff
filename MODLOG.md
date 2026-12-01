@@ -1,3 +1,19 @@
+## 2026-11-30 - Move launcher UI updates off worker threads
+
+- Add `WM_STATUS` and `post_status()` so the update worker posts status text to
+  the UI thread instead of calling `SetWindowTextW` across threads;
+  `procedure()` applies and frees the heap copy.
+- Route `python_runtime_prompt` through a `launcher_prompt` dispatcher: workers
+  with a live window send `WM_PROMPT` and block on the answer, so `MessageBoxW`
+  runs only on the UI thread (or headless with no owner HWND).
+- In setup, snapshot the Private-Python consent checkbox on the UI thread before
+  spawning the install worker, and post the `setup_prompt` status text to the
+  setup window instead of setting it from the worker.
+- Tests: `test_update_progress`, `test_python_runtime`, `test_update_download_errors`,
+  `test_steam_arguments` and `test_auto_preferences` pass under Wine; launcher,
+  setup and updater build with `-Wall -Wextra -Werror`.
+- QA level: 2.
+
 ## 2026-11-30 - Share Windows argv quoting and bound every launcher command line
 
 - Add `NativeLauncher/command_line.h` with bounded, `CommandLineToArgvW`-
