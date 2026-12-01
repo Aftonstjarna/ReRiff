@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: readme-documentation
+  cancel-in-progress: false
+
 jobs:
   remove-readme-assets:
     if: github.repository == 'Aftonstjarna/ReRiff'

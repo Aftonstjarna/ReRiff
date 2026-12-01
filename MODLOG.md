@@ -1,3 +1,25 @@
+## 2026-11-30 - Pin CI actions to commit SHAs and split container publishing
+
+- Pin every external GitHub Action to its verified 40-char commit SHA across all
+  `.github/workflows/*.yml`: checkout v6, setup-python v6, setup-dotnet v5,
+  cache v6, upload-artifact v7, download-artifact v8, setup-buildx-action v4,
+  build-push-action v7, metadata-action v6, login-action v4. Upgrade the three
+  Node 20 actions to their Node 24 majors (cache v4→v6, upload-artifact v4→v7,
+  download-artifact v4→v8); each SHA verified with
+  `gh api repos/<owner>/<repo>/commits/<sha> --jq .sha` before writing.
+- Add `persist-credentials: false` to every `actions/checkout` step that lacked
+  it, add `concurrency` to `documentation.yml`, and split `container.yml`'s
+  single job into `test` (permissions `contents: read`; builds
+  `reriff-server:ci` and runs the Compose/unit/smoke/multiplayer/recreation
+  suites; outputs `publish`/`name`) and `publish` (`needs: test`, runs only when
+  `publish == 'true'`, holds `packages: write`, logs in to GHCR and pushes with
+  the warm GHA buildx cache). Pull requests never receive `packages: write`.
+- Add `.github/dependabot.yml` for weekly `github-actions`, `pip` (`/docker`,
+  `/packaging`) and `docker` (`/`) updates.
+- Checks: `python3` `yaml.safe_load` and `/tmp/opencode/actionlint
+  .github/workflows/*.yml` both pass with zero errors; `git diff --check` clean.
+- QA level: 0 (CI configuration only).
+
 ## 2026-11-30 - Add popout update window and gate startup auto-update
 
 - Split `NativeLauncher/auto_update.h` into a two-phase API while preserving
