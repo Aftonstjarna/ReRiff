@@ -1,3 +1,24 @@
+## 2026-11-30 - Cache readable() per frame and bucket road-chunk triangles
+
+- `ExperimentalMenu/engine_menu.c`: `readable()` keeps a 16-entry MRU cache of
+  verified committed `[base, end)` ranges. It is used only on the thread that
+  called `readable_cache_reset()` (the culling frame thread) and
+  `race_culling_frame()` resets it every frame, so pages unmapped by the game
+  are re-verified. Spans crossing two adjacent regions still walk each region.
+- `ExperimentalMenu/race_culling.h`: `race_culling_road_chunks_split` computes
+  the chunk extents once, then counts and buckets triangles in two linear
+  passes using `min`/`max` index arithmetic (a triangle fits at most two
+  adjacent chunks) instead of scanning every triangle for every chunk. Vertex
+  ranges, triangle order, reversed backfaces, samples and logs are unchanged.
+- `ExperimentalMenu/test_prop_retention.c`: covers cross-region `readable()`,
+  cache reset, main-thread-only cache use, exhaustive chunk-span equivalence
+  and bucketed triangle lists against the old per-chunk scan.
+- Checks: client DLL builds with Zig 0.14.1 (`-Wall -Wextra -Werror`);
+  `test_prop_retention`, `test_track_pool`, `test_retention_trim`,
+  `test_customs_unlocks`, `test_cjk_direct`, `test_menu` and
+  `test_progression_probe` pass under Wine 11.0.
+- QA level: 2.
+
 ## 2026-11-30 - Cut launcher INI polling and song-sync hashing overhead
 
 - `NativeLauncher/launcher.c`: `read_settings_signature` now checks

@@ -68,6 +68,9 @@ typedef void (__cdecl *RaceCullingOperatorDelete)(void *);
  * 131072 vertices covers ~14500 blocks; the pre-race window is reused. */
 #define RACE_CAPTURE_VERTEX_CAP 131072u
 #define RACE_ROAD_CHUNK_MAX 256
+#define RACE_ROAD_CHUNK_VERTS 512u
+#define RACE_ROAD_CHUNK_OVERLAP 32u
+#define RACE_ROAD_CHUNK_STRIDE (RACE_ROAD_CHUNK_VERTS-RACE_ROAD_CHUNK_OVERLAP)
 #define RACE_ROAD_CHUNK_SAMPLES 8
 /* Road samples used by the occluder test. The road is about 12 m wide, so a
  * point within this half-width (plus the object's radius) is on the track. */
@@ -581,6 +584,63 @@ static void race_culling_building_occluders(BYTE *base,BYTE *strip){
     }
 }
 
+/* Chunk extents and triangle bucketing for the road split. The extended
+ * chunk is chunk_verts+overlap wide, less than twice the stride, so a
+ * triangle can only fall inside the one or two adjacent chunks whose
+ * [ext_start, ext_end) contains [lo, hi]. This replaces the per-chunk scan
+ * over every triangle with two linear passes over the triangle list. */
+static unsigned race_road_chunk_bounds(int vertex_start,int vertex_end,unsigned used,unsigned limit,unsigned *ext_start,unsigned *ext_end){
+    unsigned chunks=0;
+    if(limit>RACE_ROAD_CHUNK_MAX)limit=RACE_ROAD_CHUNK_MAX;
+    for(unsigned start=(unsigned)vertex_start;start<(unsigned)vertex_end&&chunks<limit;start+=RACE_ROAD_CHUNK_STRIDE){
+        unsigned end=start+RACE_ROAD_CHUNK_VERTS;
+        if(end>(unsigned)vertex_end)end=(unsigned)vertex_end;
+        unsigned begin=start>RACE_ROAD_CHUNK_OVERLAP?start-RACE_ROAD_CHUNK_OVERLAP:0;
+        unsigned finish=end+RACE_ROAD_CHUNK_OVERLAP;
+        if(finish>used)finish=used;
+        ext_start[chunks]=begin;ext_end[chunks]=finish;chunks++;
+    }
+    return chunks;
+}
+static unsigned race_road_chunk_span(int vertex_start,int lo,int hi,unsigned chunks,const unsigned *ext_start,const unsigned *ext_end,unsigned out[2]){
+    if(lo<0||!chunks)return 0;
+    long long offset=(long long)lo+(long long)RACE_ROAD_CHUNK_OVERLAP-(long long)vertex_start;
+    long long last=offset<=0?0:offset/(long long)RACE_ROAD_CHUNK_STRIDE;
+    if(last>(long long)chunks-1)last=(long long)chunks-1;
+    unsigned found=0;
+    for(long long chunk=last-1;chunk<=last;chunk++){
+        if(chunk<0||chunk>=(long long)chunks)continue;
+        if(lo>=(int)ext_start[chunk]&&hi<(int)ext_end[chunk])out[found++]=(unsigned)chunk;
+    }
+    return found;
+}
+static unsigned race_road_chunk_count_triangles(int vertex_start,unsigned chunks,const unsigned *ext_start,const unsigned *ext_end,const BYTE *ctb,unsigned total_tris,unsigned *counts,unsigned *offsets){
+    for(unsigned n=0;n<chunks;n++)counts[n]=0;
+    for(unsigned t=0;t<total_tris;t++){
+        const int *tri=(const int *)(ctb+(size_t)t*12);
+        int lo=tri[0],hi=tri[0];
+        if(tri[1]<lo)lo=tri[1];if(tri[1]>hi)hi=tri[1];
+        if(tri[2]<lo)lo=tri[2];if(tri[2]>hi)hi=tri[2];
+        unsigned hit[2];
+        unsigned found=race_road_chunk_span(vertex_start,lo,hi,chunks,ext_start,ext_end,hit);
+        for(unsigned n=0;n<found;n++)counts[hit[n]]++;
+    }
+    unsigned total=0;
+    for(unsigned n=0;n<chunks;n++){offsets[n]=total;total+=counts[n];}
+    return total;
+}
+static void race_road_chunk_fill_triangles(int vertex_start,unsigned chunks,const unsigned *ext_start,const unsigned *ext_end,const BYTE *ctb,unsigned total_tris,const unsigned *offsets,unsigned *cursor,unsigned *bucket){
+    memcpy(cursor,offsets,chunks*sizeof(unsigned));
+    for(unsigned t=0;t<total_tris;t++){
+        const int *tri=(const int *)(ctb+(size_t)t*12);
+        int lo=tri[0],hi=tri[0];
+        if(tri[1]<lo)lo=tri[1];if(tri[1]>hi)hi=tri[1];
+        if(tri[2]<lo)lo=tri[2];if(tri[2]>hi)hi=tri[2];
+        unsigned hit[2];
+        unsigned found=race_road_chunk_span(vertex_start,lo,hi,chunks,ext_start,ext_end,hit);
+        for(unsigned n=0;n<found;n++)bucket[cursor[hit[n]]++]=t;
+    }
+}
 static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_custom,int vertex_start,int vertex_end,int master_total,void *node){
     (void)base;
     if(!race_culling_strip_ctor||!capture_custom||master_total<=0)return;
@@ -602,22 +662,23 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
     if(vertex_start<0)vertex_start=0;
     if(vertex_end>(int)used)vertex_end=(int)used;
     if(vertex_start>=vertex_end)return;
-    const unsigned chunk_verts=512,overlap=32,stride=chunk_verts-overlap;
-    unsigned added=0;
-    for(unsigned start=(unsigned)vertex_start;start<(unsigned)vertex_end;start+=stride){
-        if(race_culling_road_chunk_count>=RACE_ROAD_CHUNK_MAX)break;
-        unsigned end=start+chunk_verts;
-        if(end>(unsigned)vertex_end)end=(unsigned)vertex_end;
-        unsigned ext_start=start>overlap?start-overlap:0;
-        unsigned ext_end=end+overlap;
-        if(ext_end>used)ext_end=used;
-        unsigned nt=0;
-        for(unsigned t=0;t<total_tris;t++){
-            int *tri=(int *)(ctb+t*12);
-            int a=tri[0],b=tri[1],c=tri[2];
-            if(a>=(int)ext_start&&a<(int)ext_end&&b>=(int)ext_start&&b<(int)ext_end&&c>=(int)ext_start&&c<(int)ext_end)nt++;
+    unsigned ext_start[RACE_ROAD_CHUNK_MAX],ext_end[RACE_ROAD_CHUNK_MAX];
+    unsigned counts[RACE_ROAD_CHUNK_MAX],offsets[RACE_ROAD_CHUNK_MAX],cursor[RACE_ROAD_CHUNK_MAX];
+    unsigned chunks=race_road_chunk_bounds(vertex_start,vertex_end,used,RACE_ROAD_CHUNK_MAX-race_culling_road_chunk_count,ext_start,ext_end);
+    unsigned *bucket=NULL;
+    if(chunks){
+        unsigned total=race_road_chunk_count_triangles(vertex_start,chunks,ext_start,ext_end,ctb,total_tris,counts,offsets);
+        if(total){
+            bucket=(unsigned*)VirtualAlloc(NULL,(size_t)total*sizeof(unsigned),MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+            if(bucket)race_road_chunk_fill_triangles(vertex_start,chunks,ext_start,ext_end,ctb,total_tris,offsets,cursor,bucket);
+            else{log_line("Road chunks skipped: triangle index allocation failed.");chunks=0;}
         }
+    }
+    unsigned added=0;
+    for(unsigned j=0;j<chunks;j++){
+        unsigned nt=counts[j];
         if(!nt)continue;
+        unsigned chunk_start=ext_start[j],chunk_end=ext_end[j];
         BYTE *extra=(BYTE *)VirtualAlloc(NULL,424,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
         if(!extra)break;
         if(!race_culling_strip_ctor(extra,0))continue;
@@ -627,8 +688,8 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
         memcpy(extra+64,main+64,72);
         memcpy(extra+136,main+136,12);
         memcpy(extra+216,main+216,16);
-        int start_block=(int)(ext_start/9);
-        int end_block=(int)(ext_end/9);
+        int start_block=(int)(chunk_start/9);
+        int end_block=(int)(chunk_end/9);
         *((int *)(extra+56))=start_block;
         *((int *)(extra+48))=0;
         float chunk_progress=master_total>0?(float)end_block/(float)master_total:0.0f;
@@ -638,26 +699,26 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
         if(!custom||!readable(custom,180))continue;
         memcpy(custom+32,main_custom+32,16);
         if(readable(main_custom+152,4))*(DWORD *)(custom+152)=*(DWORD *)(main_custom+152);
-        unsigned vcount=ext_end-ext_start;
+        unsigned vcount=chunk_end-chunk_start;
         BYTE *vbuf=race_culling_operator_new?(BYTE *)race_culling_operator_new((size_t)vcount*40):NULL;
         BYTE *tbuf=race_culling_operator_new?(BYTE *)race_culling_operator_new((size_t)nt*2*12):NULL;
         if(!vbuf||!tbuf)continue;
-        memcpy(vbuf,cvb+(size_t)ext_start*40,(size_t)vcount*40);
+        memcpy(vbuf,cvb+(size_t)chunk_start*40,(size_t)vcount*40);
         unsigned k=0;
-        for(unsigned t=0;t<total_tris;t++){
-            int *tri=(int *)(ctb+t*12);
+        for(unsigned q=0;q<nt;q++){
+            unsigned t=bucket[offsets[j]+q];
+            int *tri=(int *)(ctb+(size_t)t*12);
             int a=tri[0],b=tri[1],c=tri[2];
-            if(a<(int)ext_start||a>=(int)ext_end||b<(int)ext_start||b>=(int)ext_end||c<(int)ext_start||c>=(int)ext_end)continue;
             /* Keep the original face and add the reversed one so the chunk is
              * visible from below (the source road mesh is single-sided). */
             int *dst=(int *)(tbuf+(size_t)(k*2)*12);
-            dst[0]=a-(int)ext_start;
-            dst[1]=b-(int)ext_start;
-            dst[2]=c-(int)ext_start;
+            dst[0]=a-(int)chunk_start;
+            dst[1]=b-(int)chunk_start;
+            dst[2]=c-(int)chunk_start;
             dst=(int *)(tbuf+(size_t)(k*2+1)*12);
-            dst[0]=a-(int)ext_start;
-            dst[1]=c-(int)ext_start;
-            dst[2]=b-(int)ext_start;
+            dst[0]=a-(int)chunk_start;
+            dst[1]=c-(int)chunk_start;
+            dst[2]=b-(int)chunk_start;
             k++;
         }
         *(BYTE **)(custom+156)=vbuf;
@@ -700,9 +761,10 @@ static void race_culling_road_chunks_split(BYTE *base,BYTE *main,BYTE *capture_c
             chunk->samples[g][2]=sum[2]/(float)n;
         }
         char detail[200];snprintf(detail,sizeof(detail),"Road chunk %u exact verts=%u..%u tris=%u cursor=%d.",
-            race_culling_road_chunk_count,ext_start,ext_end,nt*2,extra?*((int *)(extra+56)):0);log_line(detail);
+            race_culling_road_chunk_count,chunk_start,chunk_end,nt*2,extra?*((int *)(extra+56)):0);log_line(detail);
         race_culling_road_chunk_count++;added++;
     }
+    if(bucket)VirtualFree(bucket,0,MEM_RELEASE);
     char detail[180];snprintf(detail,sizeof(detail),"Road chunks built: range=%d..%d total_blocks=%d added=%u all=%u.",
         vertex_start,vertex_end,master_total,added,race_culling_road_chunk_count);log_line(detail);
 }
@@ -2033,6 +2095,7 @@ static void race_culling_counts(BYTE *base){
 }
 
 static void race_culling_frame(void){
+    readable_cache_reset();
     if(!race_culling_enabled)return;
     race_culling_frames++;
     BYTE *base=(BYTE *)GetModuleHandleW(NULL);

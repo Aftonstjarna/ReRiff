@@ -7,6 +7,21 @@
 #define CHECK(c) do{if(!(c)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#c);return 1;}}while(0)
 static unsigned visual_calls;
 static void __cdecl force_visual(void *visual,BYTE visible){(void)visual;if(visible)visual_calls++;}
+/* readable() cache probe: the helper runs on a second thread to prove that the
+ * per-frame cache is only trusted by the thread that reset it. */
+static void *readable_probe_address;
+static BOOL readable_probe_result;
+static DWORD WINAPI readable_probe_thread(void *unused){(void)unused;readable_probe_result=readable(readable_probe_address,1);return 0;}
+/* Reference implementation of the old per-chunk triangle scan. */
+static unsigned reference_chunk_triangles(const int *tris,unsigned total,unsigned ext_start,unsigned ext_end,unsigned *out){
+    unsigned n=0;
+    for(unsigned t=0;t<total;t++){
+        const int *tri=tris+(size_t)t*3;
+        int a=tri[0],b=tri[1],c=tri[2];
+        if(a>=(int)ext_start&&a<(int)ext_end&&b>=(int)ext_start&&b<(int)ext_end&&c>=(int)ext_start&&c<(int)ext_end)out[n++]=t;
+    }
+    return n;
+}
 int main(void){
     enum{PROPS=2};
     BYTE *base=VirtualAlloc(NULL,0x900000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
@@ -230,6 +245,107 @@ int main(void){
     float short_size[3]={20,20,20},short_center[3]={0,10,0};
     CHECK(race_occluder_obb_hit(m_below,tall_size,tall_center,0.0f));
     CHECK(!race_occluder_obb_hit(m_below,short_size,short_center,0.0f));
+
+    /* readable() serves verified committed ranges from a per-frame MRU cache,
+     * including a span that crosses two adjacent regions, and reset drops the
+     * cached ranges before they could hide an unmapped page. */
+    SYSTEM_INFO si;GetSystemInfo(&si);
+    size_t page=si.dwPageSize;
+    BYTE *pair=(BYTE *)VirtualAlloc(NULL,page*2,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    CHECK(pair);
+    DWORD old_protect;
+    CHECK(VirtualProtect(pair+page,page,PAGE_READONLY,&old_protect));
+    readable_cache_reset();
+    CHECK(readable(pair,page*2)); /* crosses the two adjacent regions */
+    CHECK(readable_cache_count>=1);
+    BYTE *probe=(BYTE *)VirtualAlloc(NULL,page,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    CHECK(probe);
+    readable_cache_reset();
+    CHECK(readable(probe,page));
+    CHECK(VirtualProtect(probe,page,PAGE_NOACCESS,&old_protect));
+    CHECK(readable(probe,1)); /* still served by the current frame's cache */
+    readable_cache_reset();
+    CHECK(!readable(probe,1)); /* reset re-queries and sees PAGE_NOACCESS */
+    CHECK(VirtualProtect(probe,page,PAGE_READWRITE,&old_protect));
+    readable_cache_reset();
+    CHECK(readable(probe,1));
+    CHECK(VirtualProtect(probe,page,PAGE_NOACCESS,&old_protect));
+    readable_probe_address=probe;readable_probe_result=TRUE;
+    HANDLE thread=CreateThread(NULL,0,readable_probe_thread,NULL,0,NULL);
+    CHECK(thread);
+    CHECK(WaitForSingleObject(thread,5000)==WAIT_OBJECT_0);
+    CloseHandle(thread);
+    CHECK(!readable_probe_result); /* other threads never use the cache */
+    CHECK(VirtualFree(probe,0,MEM_RELEASE));
+    CHECK(VirtualFree(pair,0,MEM_RELEASE));
+
+    /* The O(total_tris) bucketing must reproduce the old per-chunk scan for
+     * vertex ranges, triangle counts/order and the reversed backfaces. */
+    enum {CHUNK_TRIS=4000};
+    static int chunk_tris[CHUNK_TRIS*3];
+    unsigned seed=123456789u;
+    for(unsigned t=0;t<CHUNK_TRIS;t++){
+        seed=seed*1664525u+1013904223u;int a=(int)(seed%6000u);
+        seed=seed*1664525u+1013904223u;int b=(int)(seed%6000u);
+        seed=seed*1664525u+1013904223u;int c=(int)(seed%6000u);
+        if(t%97==0){a=0;b=0;c=0;}
+        else if(t%97==1){a=511;b=512;c=543;}
+        else if(t%97==2){a=544;b=600;c=640;}
+        else if(t%97==3){a=5999;b=5999;c=5999;}
+        else if(t%97==4){a=0;b=3000;c=5999;}
+        chunk_tris[t*3+0]=a;chunk_tris[t*3+1]=b;chunk_tris[t*3+2]=c;
+    }
+    for(int config=0;config<2;config++){
+        int vertex_start=config?100:0;
+        unsigned used=6000,vertex_end=6000;
+        unsigned ext_start[RACE_ROAD_CHUNK_MAX],ext_end[RACE_ROAD_CHUNK_MAX];
+        unsigned chunks=race_road_chunk_bounds(vertex_start,(int)vertex_end,used,RACE_ROAD_CHUNK_MAX,ext_start,ext_end);
+        CHECK(chunks>2);
+        /* The arithmetic span must match an exhaustive chunk scan. */
+        for(unsigned t=0;t<CHUNK_TRIS;t++){
+            const int *tri=chunk_tris+(size_t)t*3;
+            int lo=tri[0],hi=tri[0];
+            if(tri[1]<lo)lo=tri[1];if(tri[1]>hi)hi=tri[1];
+            if(tri[2]<lo)lo=tri[2];if(tri[2]>hi)hi=tri[2];
+            unsigned expected[8],ecount=0;
+            for(unsigned j=0;j<chunks;j++)if(lo>=(int)ext_start[j]&&hi<(int)ext_end[j]){
+                if(ecount<8)expected[ecount]=j;ecount++;
+            }
+            CHECK(ecount<=2);
+            unsigned got[2];
+            unsigned gcount=race_road_chunk_span(vertex_start,lo,hi,chunks,ext_start,ext_end,got);
+            CHECK(gcount==ecount);
+            for(unsigned n=0;n<gcount;n++)CHECK(got[n]==expected[n]);
+        }
+        /* Bucketing must reproduce the original per-chunk triangle lists. */
+        unsigned counts[RACE_ROAD_CHUNK_MAX],offsets[RACE_ROAD_CHUNK_MAX],cursor[RACE_ROAD_CHUNK_MAX];
+        unsigned total=race_road_chunk_count_triangles(vertex_start,chunks,ext_start,ext_end,(const BYTE *)chunk_tris,CHUNK_TRIS,counts,offsets);
+        unsigned *bucket=total?(unsigned *)VirtualAlloc(NULL,(size_t)total*sizeof(unsigned),MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE):NULL;
+        CHECK(!total||bucket);
+        if(total)race_road_chunk_fill_triangles(vertex_start,chunks,ext_start,ext_end,(const BYTE *)chunk_tris,CHUNK_TRIS,offsets,cursor,bucket);
+        unsigned ref_counts[RACE_ROAD_CHUNK_MAX],ref_offsets[RACE_ROAD_CHUNK_MAX],ref_total=0;
+        unsigned *ref=(unsigned *)VirtualAlloc(NULL,(size_t)CHUNK_TRIS*2*sizeof(unsigned),MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+        CHECK(ref);
+        for(unsigned j=0;j<chunks;j++){
+            ref_offsets[j]=ref_total;
+            ref_counts[j]=reference_chunk_triangles(chunk_tris,CHUNK_TRIS,ext_start[j],ext_end[j],ref+ref_total);
+            ref_total+=ref_counts[j];
+        }
+        CHECK(total==ref_total);
+        for(unsigned j=0;j<chunks;j++){
+            CHECK(counts[j]==ref_counts[j]);
+            for(unsigned n=0;n<counts[j];n++){
+                unsigned t=bucket[offsets[j]+n];
+                CHECK(t==ref[ref_offsets[j]+n]);
+                const int *tri=chunk_tris+(size_t)t*3;
+                int a=tri[0]-(int)ext_start[j],b=tri[1]-(int)ext_start[j],c=tri[2]-(int)ext_start[j];
+                CHECK(a>=0&&b>=0&&c>=0&&(unsigned)tri[0]<ext_end[j]&&(unsigned)tri[1]<ext_end[j]&&(unsigned)tri[2]<ext_end[j]);
+            }
+        }
+        VirtualFree(ref,0,MEM_RELEASE);
+        if(bucket)VirtualFree(bucket,0,MEM_RELEASE);
+    }
+
     puts("PASS: broken props clear and the release window follows retention");
     return 0;
 }

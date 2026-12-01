@@ -254,15 +254,52 @@ static BOOL exit_game(void){
 }
 static BOOL (*request_exit)(void)=exit_game;
 
+/* Per-frame MRU cache of committed readable ranges. VirtualQuery is the
+ * expensive part of readable(); a range is only trusted on the thread that
+ * reset the cache, and race_culling_frame() clears it every frame so a page
+ * the game unmapped is re-verified instead of trusted from the last frame. */
+#define READABLE_CACHE_MAX 16
+typedef struct { uintptr_t base,end; } ReadableRange;
+static ReadableRange readable_cache[READABLE_CACHE_MAX];
+static unsigned readable_cache_count;
+static DWORD readable_cache_thread;
+static BOOL readable_cache_thread_set;
+static void readable_cache_reset(void) {
+    readable_cache_count=0;
+    readable_cache_thread=GetCurrentThreadId();
+    readable_cache_thread_set=TRUE;
+}
+
 static BOOL readable(const void *p,size_t count) {
     if (!p) return FALSE;
     uintptr_t address=(uintptr_t)p, remaining=count;
+    BOOL cached=readable_cache_thread_set&&GetCurrentThreadId()==readable_cache_thread;
     while (remaining) {
-        MEMORY_BASIC_INFORMATION info;
-        if (!VirtualQuery((const void *)address,&info,sizeof(info)) || info.State!=MEM_COMMIT
-            || (info.Protect&(PAGE_GUARD|PAGE_NOACCESS))) return FALSE;
-        uintptr_t start=(uintptr_t)info.BaseAddress, end=start+info.RegionSize;
-        if (address<start || address>=end) return FALSE;
+        uintptr_t start=0,end=0;
+        BOOL found=FALSE;
+        if (cached) {
+            for (unsigned i=0;i<readable_cache_count;i++) {
+                if (address>=readable_cache[i].base&&address<readable_cache[i].end) {
+                    ReadableRange hit=readable_cache[i];
+                    if (i) memmove(&readable_cache[1],&readable_cache[0],i*sizeof(ReadableRange));
+                    readable_cache[0]=hit;
+                    start=hit.base;end=hit.end;found=TRUE;break;
+                }
+            }
+        }
+        if (!found) {
+            MEMORY_BASIC_INFORMATION info;
+            if (!VirtualQuery((const void *)address,&info,sizeof(info)) || info.State!=MEM_COMMIT
+                || (info.Protect&(PAGE_GUARD|PAGE_NOACCESS))) return FALSE;
+            start=(uintptr_t)info.BaseAddress;end=start+info.RegionSize;
+            if (address<start || address>=end) return FALSE;
+            if (cached) {
+                if (readable_cache_count<READABLE_CACHE_MAX) readable_cache_count++;
+                unsigned shift=readable_cache_count-1;
+                if (shift) memmove(&readable_cache[1],&readable_cache[0],shift*sizeof(ReadableRange));
+                readable_cache[0].base=start;readable_cache[0].end=end;
+            }
+        }
         uintptr_t available=end-address;
         if (!available) return FALSE;
         if (available>=remaining) return TRUE;
