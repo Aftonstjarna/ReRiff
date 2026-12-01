@@ -212,6 +212,24 @@ int main(void){
     CHECK(race_occluder_track[0][2]==0.0f);
     CHECK(race_occluder_track[1][2]==10.0f);
     CHECK(race_occluder_track[2][2]==20.0f);
+    /* Exact model OBB test: a 60 m wide building whose origin sits 25 m off
+     * to the side crosses the road and must hide; a 20 m roadside building
+     * whose origin sits 25 m to the side clears the road and must stay visible;
+     * a tall tower rising from 60 m below through the road must hide, while a
+     * short city block 60 m below must stay visible. */
+    race_occluder_pose_valid=TRUE;
+    race_occluder_track_count=2;
+    race_occluder_track[0][0]=0;race_occluder_track[0][1]=0;race_occluder_track[0][2]=0;
+    race_occluder_track[1][0]=0;race_occluder_track[1][1]=0;race_occluder_track[1][2]=100;
+    float m_side[12]={1,0,0, 0,1,0, 0,0,1, 25,0,50};
+    float wide_size[3]={60,40,20},narrow_size[3]={20,40,20},zero_center[3]={0,0,0};
+    CHECK(race_occluder_obb_hit(m_side,wide_size,zero_center,0.0f));
+    CHECK(!race_occluder_obb_hit(m_side,narrow_size,zero_center,0.0f));
+    float m_below[12]={1,0,0, 0,1,0, 0,0,1, 0,-60,50};
+    float tall_size[3]={20,140,20},tall_center[3]={0,70,0};
+    float short_size[3]={20,20,20},short_center[3]={0,10,0};
+    CHECK(race_occluder_obb_hit(m_below,tall_size,tall_center,0.0f));
+    CHECK(!race_occluder_obb_hit(m_below,short_size,short_center,0.0f));
     puts("PASS: broken props clear and the release window follows retention");
     return 0;
 }

@@ -55,6 +55,12 @@ static RaceCullingStripTick race_culling_strip_tick;
 static RaceCullingBackNode race_culling_back_node;
 typedef void *(__cdecl *RaceCullingStripCtor)(void *,int);
 typedef void (__thiscall *RaceCullingSetCollision)(void *,BYTE);
+typedef BYTE (__thiscall *RaceModelExtents)(void *,void *,float *,float *,BYTE);
+#define RACE_MODEL_EXTENT_CACHE_MAX 128
+typedef struct {DWORD token;BOOL valid;float size[3],center[3];} RaceModelExtentEntry;
+static RaceModelExtentEntry race_model_extents[RACE_MODEL_EXTENT_CACHE_MAX];
+static unsigned race_model_extent_count;
+static BOOL race_model_extents_announced;
 typedef void *(__cdecl *RaceCullingOperatorNew)(size_t);
 typedef void (__cdecl *RaceCullingOperatorDelete)(void *);
 /* The capture buffer must hold the whole track: the road mesh wraps at the
@@ -265,7 +271,112 @@ static BOOL race_occluder_screen_hit(const float *pos,float pad){
 /* Track arches and overhead structures (types 11/12) usually originate beside
  * or above the road even though the structure spans it. Use a wider lateral
  * band for them only; ordinary buildings keep the narrow screen corridor. */
-static BOOL race_occluder_structure_hit(const float *pos,float pad){
+/* Query elGraphicsDevice::getModelExtents (vtable +64, RVA 0x80d408) — the
+ * exact same call gaTrackStrip uses at spawn time — and cache per model token. */
+static BOOL race_occluder_model_extents(BYTE *base,void *visual,float *size_out,float *center_out){
+    if(!base||!visual||!readable(visual,88))return FALSE;
+    DWORD token=*(DWORD *)((BYTE *)visual+36);
+    if(!token)return FALSE;
+    for(unsigned i=0;i<race_model_extent_count;i++){
+        if(race_model_extents[i].token==token){
+            if(!race_model_extents[i].valid)return FALSE;
+            memcpy(size_out,race_model_extents[i].size,sizeof(float)*3);
+            memcpy(center_out,race_model_extents[i].center,sizeof(float)*3);
+            return TRUE;
+        }
+    }
+    if(!readable(base+0x80d408,4))return FALSE;
+    void *gfx=*(void **)(base+0x80d408);
+    if(!gfx||!readable(gfx,4))return FALSE;
+    void **vtable=*(void ***)gfx;
+    if(!vtable||!readable(vtable,68))return FALSE;
+    RaceModelExtents query=(RaceModelExtents)vtable[16];
+    if(!query)return FALSE;
+    float size[3]={0,0,0},center[3]={0,0,0};
+    BOOL ok=query(gfx,(BYTE *)visual+36,size,center,1)!=0
+        &&isfinite(size[0])&&isfinite(size[1])&&isfinite(size[2])
+        &&isfinite(center[0])&&isfinite(center[1])&&isfinite(center[2])
+        &&size[0]>0.05f&&size[0]<2000.0f
+        &&size[1]>0.05f&&size[1]<2000.0f
+        &&size[2]>0.05f&&size[2]<2000.0f;
+    if(race_model_extent_count<RACE_MODEL_EXTENT_CACHE_MAX){
+        RaceModelExtentEntry *e=&race_model_extents[race_model_extent_count++];
+        e->token=token;e->valid=ok;
+        memcpy(e->size,size,sizeof(size));
+        memcpy(e->center,center,sizeof(center));
+    }
+    if(ok&&!race_model_extents_announced){
+        race_model_extents_announced=TRUE;
+        char msg[200];
+        snprintf(msg,sizeof(msg),"Occluder model extents active: token=0x%lx size=(%.1f,%.1f,%.1f) center=(%.1f,%.1f,%.1f).",
+            (unsigned long)token,size[0],size[1],size[2],center[0],center[1],center[2]);
+        log_line(msg);
+    }
+    if(!ok)return FALSE;
+    memcpy(size_out,size,sizeof(size));
+    memcpy(center_out,center,sizeof(center));
+    return TRUE;
+}
+/* Exact 3D oriented bounding box vs road-polyline segment test. Uses the
+ * visual's 3x4 world matrix at +40 and the model's exact local size/center,
+ * expanded by the playable road half-width and car/camera vertical clearance.
+ * View-independent: roadside buildings that clear the track never pop. */
+static BOOL race_occluder_obb_hit(const float *m,const float *size,const float *center,float pad){
+    if(!race_hide_occluders||!race_occluder_pose_valid||!m||!size||!center||!race_occluder_track_count)return FALSE;
+    float ax[3]={m[0],m[1],m[2]},ay[3]={m[3],m[4],m[5]},az[3]={m[6],m[7],m[8]};
+    float lx=sqrtf(ax[0]*ax[0]+ax[1]*ax[1]+ax[2]*ax[2]);
+    float ly=sqrtf(ay[0]*ay[0]+ay[1]*ay[1]+ay[2]*ay[2]);
+    float lz=sqrtf(az[0]*az[0]+az[1]*az[1]+az[2]*az[2]);
+    if(!(lx>0.0001f&&ly>0.0001f&&lz>0.0001f))return FALSE;
+    float c[3];
+    for(int k=0;k<3;k++){
+        c[k]=m[9+k]+ax[k]*center[0]+ay[k]*center[1]+az[k]*center[2];
+        ax[k]/=lx;ay[k]/=ly;az[k]/=lz;
+    }
+    float hx=size[0]*0.5f*lx+RACE_TRACK_HALF_WIDTH+pad;
+    float hy=size[1]*0.5f*ly+6.0f+pad;
+    float hz=size[2]*0.5f*lz+RACE_TRACK_HALF_WIDTH+pad;
+    float half[3]={hx,hy,hz};
+    for(unsigned i=0;i<race_occluder_track_count;i++){
+        float p0[3]={race_occluder_track[i][0],race_occluder_track[i][1]+2.5f,race_occluder_track[i][2]};
+        float p1[3]={p0[0],p0[1],p0[2]};
+        if(i+1<race_occluder_track_count){
+            p1[0]=race_occluder_track[i+1][0];
+            p1[1]=race_occluder_track[i+1][1]+2.5f;
+            p1[2]=race_occluder_track[i+1][2];
+        }
+        float d0[3]={p0[0]-c[0],p0[1]-c[1],p0[2]-c[2]};
+        float d1[3]={p1[0]-c[0],p1[1]-c[1],p1[2]-c[2]};
+        float a[3]={d0[0]*ax[0]+d0[1]*ax[1]+d0[2]*ax[2],d0[0]*ay[0]+d0[1]*ay[1]+d0[2]*ay[2],d0[0]*az[0]+d0[1]*az[1]+d0[2]*az[2]};
+        float b[3]={d1[0]*ax[0]+d1[1]*ax[1]+d1[2]*ax[2],d1[0]*ay[0]+d1[1]*ay[1]+d1[2]*ay[2],d1[0]*az[0]+d1[1]*az[1]+d1[2]*az[2]};
+        float tmin=0.0f,tmax=1.0f;
+        BOOL hit=TRUE;
+        for(int axis=0;axis<3;axis++){
+            float seg=b[axis]-a[axis];
+            if(fabsf(seg)<0.0001f){
+                if(a[axis]<-half[axis]||a[axis]>half[axis]){hit=FALSE;break;}
+            }else{
+                float t0=(-half[axis]-a[axis])/seg;
+                float t1=(half[axis]-a[axis])/seg;
+                if(t0>t1){float tmp=t0;t0=t1;t1=tmp;}
+                if(t0>tmin)tmin=t0;
+                if(t1<tmax)tmax=t1;
+                if(tmin>tmax){hit=FALSE;break;}
+            }
+        }
+        if(hit)return TRUE;
+    }
+    return FALSE;
+}
+static BOOL race_occluder_visual_hit(BYTE *base,void *visual,float pad){
+    if(!visual||!readable(visual,132))return FALSE;
+    float size[3],center[3];
+    if(race_occluder_model_extents(base,visual,size,center))
+        return race_occluder_obb_hit((const float *)((BYTE *)visual+40),size,center,pad);
+    float *pos=(float *)((BYTE *)visual+76);
+    return race_occluder_track_hit(pos,3.0f,pad,60.0f);
+}
+static __attribute__((unused)) BOOL race_occluder_structure_hit(const float *pos,float pad){
     return pos&&(race_occluder_track_hit(pos,30.0f,pad,80.0f)||race_occluder_screen_hit_extra(pos,pad,24.0f));
 }
 static void race_occluder_build_camera(BYTE *base){
@@ -322,7 +433,7 @@ static void race_occluder_hold(void *visual,unsigned now){
     race_occluder_held_visual[slot]=visual;
     race_occluder_held_until[slot]=now+RACE_OCCLUDER_HOLD_FRAMES;
 }
-static void race_occluder_clear(void){race_occluder_held_count=0;}
+static void race_occluder_clear(void){race_occluder_held_count=0;race_model_extent_count=0;race_model_extents_announced=FALSE;}
 /* Locate the player's actual block index from the captured 3D road chunks.
  * Dividing travel distance by average block length drifts hundreds of blocks
  * ahead of the car on long tracks, which shifted the entire occluder polyline
@@ -452,7 +563,7 @@ static void race_culling_hide_visual(void *visual,BOOL building){
 }
 /* Type 13 strips that stay native still need their on-road buildings hidden;
  * this path never forces the remaining buildings. */
-static void race_culling_building_occluders(BYTE *strip){
+static void race_culling_building_occluders(BYTE *base,BYTE *strip){
     if(!race_hide_occluders||!readable(strip,424))return;
     BYTE *blocks=*(BYTE **)(strip+152),*end=*(BYTE **)(strip+156);
     void **visuals=*(void ***)(strip+164);
@@ -462,9 +573,8 @@ static void race_culling_building_occluders(BYTE *strip){
         if(index<0||index>=10000)continue;
         void *visual=*((void **)((BYTE *)visuals+index*4));
         if(!visual||!readable(visual,132))continue;
-        float *pos=(float *)((BYTE *)visual+76);
-        float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-        BOOL hit=race_occluder_track_hit(pos,3.0f,pad,60.0f)||race_occluder_screen_hit(pos,pad>0.0f?0.02f:0.0f);
+        float pad=*((BYTE *)visual+20)==0?1.5f:0.0f;
+        BOOL hit=race_occluder_visual_hit(base,visual,pad);
         BOOL held=race_occluder_held(visual,race_culling_frames);
         if(hit)race_occluder_hold(visual,race_culling_frames);
         if(hit||held)race_culling_hide_visual(visual,TRUE);
@@ -1727,7 +1837,7 @@ static void race_culling_sign_tick(BYTE *base){
  * individual visual origins sit beside or above the road, so hiding only the
  * blocks that pass the lateral test leaves the rest of the arch on screen.
  * Treat the strip as one structure when its local progress reaches the car. */
-static BOOL race_structure_strip_near(BYTE *strip,BYTE *blocks,BYTE *end){
+static __attribute__((unused)) BOOL race_structure_strip_near(BYTE *strip,BYTE *blocks,BYTE *end){
     if(!strip||!blocks||!end||end<=blocks)return FALSE;
     int cursor=*((int *)(strip+56)),cursor_b=*((int *)(strip+60));
     if(cursor_b>0&&cursor_b<cursor)cursor=cursor_b;
@@ -1803,7 +1913,7 @@ static void race_culling_strips(BYTE *base){
          * would keep every building under and behind the track on the draw
          * list. [graphics] retain_buildings keeps the old behaviour for A/B. */
         if(type==10||(type==13&&!race_retain_buildings)){
-            if(type==13)race_culling_building_occluders(strip);
+            if(type==13)race_culling_building_occluders(base,strip);
             continue;
         }
         if(photo_progress>=0.0f&&photo_node&&type!=0&&type!=6
@@ -1833,7 +1943,6 @@ static void race_culling_strips(BYTE *base){
             ||((size_t)(blocks_end-blocks)%88)||!readable(blocks,(size_t)(blocks_end-blocks)))continue;
         void **visuals=*(void ***)(strip+164);
         if(!visuals||!readable(visuals,4))continue;
-        BOOL structure_strip_hide=(type==11||type==12)&&race_structure_strip_near(strip,blocks,blocks_end);
         unsigned strip_blocks=0,strip_unique=0;BYTE strip_seen[256]={0};
         for(BYTE *block=blocks;block<blocks_end;block+=88){
             int index=*((int *)(block+80));
@@ -1854,12 +1963,9 @@ static void race_culling_strips(BYTE *base){
             BOOL building_visual=type==8||type==9||type==13;
             BOOL structure_visual=type==11||type==12;
             BOOL hide=FALSE;
-            if(building_visual){
-                float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=race_occluder_track_hit(visual_pos,3.0f,pad,60.0f)||race_occluder_screen_hit(visual_pos,pad>0.0f?0.02f:0.0f);
-            }else if(structure_visual){
-                float pad=*((BYTE *)visual+20)==0?4.0f:0.0f;
-                hide=structure_strip_hide||race_occluder_structure_hit(visual_pos,pad>0.0f?0.02f:0.0f);
+            if(building_visual||structure_visual){
+                float pad=*((BYTE *)visual+20)==0?1.5f:0.0f;
+                hide=race_occluder_visual_hit(base,visual,pad);
             }else if(race_occluder_foreign(strip,progress)){
                 float pad=*((BYTE *)visual+20)==0?3.0f:0.0f;
                 hide=race_occluder_track_hit(visual_pos,2.0f,pad,40.0f);

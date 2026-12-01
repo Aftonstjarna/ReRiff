@@ -1,3 +1,18 @@
+## 2026-11-30 - Test building occluders against exact 3D model bounds
+
+- Query `elGraphicsDevice::getModelExtents` (vtable +64, RVA `0x80d408`) — the
+  exact model-bounds call `gaTrackStrip` uses at spawn time — and cache each
+  model's `(size, center)` by token.
+- Test each building visual (types 8, 9, 11, 12, 13) using an exact 3D oriented
+  bounding box (visual world matrix at `+40` + model center/extents, expanded
+  by the 6 m road half-width and vertical clearance) against the road polyline.
+- Drop the origin-only screen corridor for buildings: wide buildings whose
+  origin sits 25-35 m off-centre now hide when their mesh crosses the road,
+  while roadside buildings that clear the track stay visible without side pop.
+- Tests: `test_prop_retention` verifies wide-crossing vs roadside-clearing OBBs
+  and tall-from-below vs short-city-below OBBs under Wine.
+- QA level: 2. Live replay of the mid-track pink building pending.
+
 ## 2026-11-30 - Locate the occluder road block from 3D chunk positions
 
 - Replace the drifted `distance / average_block_distance` occluder block lookup
