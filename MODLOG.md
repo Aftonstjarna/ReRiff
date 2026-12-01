@@ -1,3 +1,12 @@
+## 2026-12-01 - Record Steam virtual-keyboard split by session mode
+
+- Steam's virtual keyboard was tested on Bazzite 45: it opens and types into the
+  music search field in Steam Gaming Mode, but it does not appear in KDE desktop
+  mode.
+- Checks: manual live playtest in both session modes; no automated test covers
+  the Steam overlay keyboard.
+- QA level: 4 for Steam Gaming Mode; desktop mode remains a known failure.
+
 ## 2026-11-30 - Cut 1.5.0-beta.10 experimental client and server beta
 
 - Bump `VERSION` to `1.5.0-beta.10` and add the release notes: exact 3D model

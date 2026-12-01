@@ -129,6 +129,7 @@ the interval policy as the default rather than a custom example.
 | Pre-stable native optimization (wave 1) | 2 | Launcher/setup/updater and client DLL build with Zig 0.14.1 `-Wall -Wextra -Werror`; 6 launcher and 7 client native regressions pass under Wine 11.0; INI polling is metadata-gated, song hashes share one CSP provider with an O(1) index, `readable()` caches committed ranges per frame, and road chunks bucket triangles in two linear passes | Cold/warm timing on a large library and a driving replay not yet run |
 | Pre-stable managed optimization (wave 2) | 2 | `ClientConfig.csproj`, `ModArchiveCacheSmoke`, `PickerSearchSmoke` and `PickerSearchBridgeSmoke` build; `ModArchiveCacheSmoke` (stat fast path), `PickerSearchSmoke` (239 assertions) and a raw-HTTP singleplayer cache check pass; picker snapshot treats stable unreadable folders as fresh, shuffle roll caches its signature, singleplayer caches classes | Cold/warm timing on a large library not yet measured |
 | Progression defaults | 2 | Client default interval 20/5/0.05/50; server `balance.json` already matched; `ProgressionLevelsSmoke`, `ProgressionRewardsSmoke` and 15 `test_balance.py` cases pass; installed `ff2e73d...` | Existing local INI already matches; no playtest needed for the default |
+| Steam virtual keyboard | 4 | Bazzite 45 live playtest: Steam's keyboard opens and types into the music search field in Steam Gaming Mode | Does not appear in KDE desktop mode; desktop players still need a physical keyboard |
 
 QA levels are defined in `AGENTS.md`. A level-1 or level-2 pass does not close a
 visual or gameplay bug.
@@ -189,6 +190,9 @@ visual or gameplay bug.
   supplies text and tokens.
 - Tall custom collision hulls change pickup trigger dimensions. Do not hide that
   by widening the pickup gate.
+- Steam virtual-keyboard input works in Steam Gaming Mode on Bazzite 45 but not
+  in KDE desktop mode. Keep the physical-keyboard guidance for desktop players
+  until the desktop path is retested.
 
 ## Relevant files
 

@@ -18,6 +18,7 @@ mod set and date.
 | Shuffle bag | 1.2.8 | All local mods | Song picker | 4 | Consumes a shuffled bag without replacement and excludes the current track |
 | Boost pickups with tall cars | 1.2.8 | `sb-patty-5` | Pickup gate | 2 | PATTY's 5.26 m fitted hull misses the trigger; waiting on the Customs collision-height change |
 | Cross-region `readable()` | 1.2.8 | All local mods | Progression view test | 2 | Windows-only test passes under Wine after walking committed regions |
+| Steam virtual keyboard | 1.2.8 | All local mods | Music search field, Steam Gaming Mode and KDE desktop | 4 | Works on Bazzite 45 in Steam Gaming Mode; no keyboard in KDE desktop mode, so desktop players need a physical keyboard |
 | Progression default balance | 1.2.8 | All local mods | Singleplayer and server | 2 | Client default interval 20/5/0.05/50 matches packaged server; legacy selectable; managed and server balance tests pass |
 
 ## Adding a row
