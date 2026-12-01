@@ -102,8 +102,8 @@ with the default balance settings:
 - Permanent levels continue beyond 40, costing 250,000,000 XP per extra level.
 - Race and creator coin rewards start at ×1, then become ×2 after one prestige,
   ×3 after two, and so on.
-- Coin-priced paint packs receive permanent-level discounts: 10% at level 10,
-  20% at 20 and 25% at 30, then gradually approach 30%.
+- Coin-priced paint packs receive permanent-level discounts: 20% at level 10,
+  then another five percentage points every five levels, reaching 50% at level 40.
 - After earning all 38 original in-game achievements, open **Settings → Credits**
   to confirm a prestige. This resets coins, cycle XP, progression unlocks and
   in-game achievements while retaining permanent XP/level, equipped car/paint,
@@ -116,8 +116,7 @@ existing progress into a separate profile and preserves the original save.
 Set it back to `0` to return to the original save; progress is not merged back.
 
 **Change the balance:** edit `[balance]` in that same file, then restart.
-For example, this custom discount setup comes from the maintainer's local INI
-and differs from the defaults above:
+The default discount policy is:
 
 ```ini
 [balance]
@@ -129,14 +128,15 @@ discount_increase = 0.05
 discount_maximum = 0.50
 ```
 
-It gives 20% off at level 10, then another five percentage points every five
-levels, reaching 50% at level 40. Edit the existing section rather than adding a
-duplicate. Updates preserve custom values. See the
+Set `discount_mode = legacy` to use the original 10/20/30 curve. Edit the
+existing section rather than adding a duplicate. Updates preserve custom values.
+See the
 [progression and balance guide](https://github.com/Aftonstjarna/ReRiff/wiki/Progression-and-balance)
 for reward rates, prices, level settings and save precautions.
 
 Multiplayer progression is enabled by the **server operator**, with its own
-balance settings; your `singleplayer.ini` does not change server rules.
+balance settings; your `singleplayer.ini` does not change server rules. The
+packaged server starts from the same default discount policy.
 
 ## Uninstall
 

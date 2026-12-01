@@ -21,5 +21,10 @@ int main(int argc,char **argv){
     CHECK(python_ps_literal(L"C:\\test's folder",escaped,64)&&!wcscmp(escaped,L"C:\\test''s folder"));
     CHECK(!python_ps_literal(L"long",escaped,2));
     if(argc==2){WCHAR runtime[CAP];CHECK(MultiByteToWideChar(CP_UTF8,0,argv[1],-1,runtime,CAP));CHECK(private_python_ready(runtime));}
-    CHECK(RemoveDirectoryW(root));puts("PASS: Python consent, headless refusal, no files on decline, PowerShell path quoting and optional pinned-runtime verification");return 0;
+    WCHAR deep[CAP],mid[CAP],file[CAP];
+    CHECK(_snwprintf(mid,CAP,L"%ls\\a",root)>0);CHECK(CreateDirectoryW(mid,NULL));
+    CHECK(_snwprintf(deep,CAP,L"%ls\\b",mid)>0);CHECK(CreateDirectoryW(deep,NULL));
+    CHECK(_snwprintf(file,CAP,L"%ls\\nested.txt",deep)>0);HANDLE handle=CreateFileW(file,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);CHECK(handle!=INVALID_HANDLE_VALUE);CloseHandle(handle);
+    python_remove_stage(root);CHECK(GetFileAttributesW(root)==INVALID_FILE_ATTRIBUTES);
+    puts("PASS: Python consent, headless refusal, no files on decline, PowerShell path quoting, bounded stage removal and optional pinned-runtime verification");return 0;
 }

@@ -18,6 +18,14 @@ mkdir -p "$staging/Progression"
 cp "$project_dir/Progression/balance.py" "$project_dir/Progression/balance.json" "$project_dir/Progression/multiplayer.py" "$staging/Progression/"
 cp -a "$project_dir/vendor/riffapi-local-extended" "$staging/vendor/"
 find "$staging" -type d -name __pycache__ -prune -exec rm -rf -- {} +
-"$engine" build -t localhost/reriff-appimage-builder -f "$project_dir/packaging/appimage/Containerfile" "$project_dir/packaging/appimage"
+if [[ "${RERIFF_GHA_CACHE:-}" == 1 && "$engine" == docker ]]; then
+    "$engine" buildx build --load \
+        --cache-from type=gha,scope=reriff-appimage \
+        --cache-to type=gha,mode=max,scope=reriff-appimage \
+        -t localhost/reriff-appimage-builder \
+        -f "$project_dir/packaging/appimage/Containerfile" "$project_dir/packaging/appimage"
+else
+    "$engine" build -t localhost/reriff-appimage-builder -f "$project_dir/packaging/appimage/Containerfile" "$project_dir/packaging/appimage"
+fi
 "$engine" run --rm --network=host -v "$staging:/src:ro,Z" \
     -v "$project_dir/build/linux-runtime:/out:rw,Z" localhost/reriff-appimage-builder

@@ -1,0 +1,544 @@
+## 2026-11-30 - Test building occluders against exact 3D model bounds
+
+- Query `elGraphicsDevice::getModelExtents` (vtable +64, RVA `0x80d408`) — the
+  exact model-bounds call `gaTrackStrip` uses at spawn time — and cache each
+  model's `(size, center)` by token.
+- Test each building visual (types 8, 9, 11, 12, 13) using an exact 3D oriented
+  bounding box (visual world matrix at `+40` + model center/extents, expanded
+  by the 6 m road half-width and vertical clearance) against the road polyline.
+- Drop the origin-only screen corridor for buildings: wide buildings whose
+  origin sits 25-35 m off-centre now hide when their mesh crosses the road,
+  while roadside buildings that clear the track stay visible without side pop.
+- Tests: `test_prop_retention` verifies wide-crossing vs roadside-clearing OBBs
+  and tall-from-below vs short-city-below OBBs under Wine.
+- QA level: 4. Verified live on Gackt - Vanilla and across multiple other tracks
+  with no side pop-in or road surface culling. Installed
+  `1001e737a6dad81a2ef946f190c4a848e40f42ec389462fce4fdd1fca85cdd92`.
+
+## 2026-11-30 - Locate the occluder road block from 3D chunk positions
+
+- Replace the drifted `distance / average_block_distance` occluder block lookup
+  with `race_occluder_locate_block`, matching 3D distance to captured road
+  samples plus forward tangent alignment (with a tiny distance-estimate
+  tie-breaker).
+- On Vanilla (Gackt), the average-distance estimate had drifted ~300+ blocks
+  (~430 m) ahead of the car, placing the entire occluder polyline off the road
+  the car was driving on and leaving the mid-track pink building unhidden.
+- Narrow the behind-car polyline window back to `block - 24` (~96 m behind)
+  now that `occluder_block` tracks the car accurately.
+- Tests: `test_prop_retention` covers 3D chunk location under 300+ block
+  estimate drift and passes under Wine.
+- QA level: 2. Live replay of the mid-track pink building pending.
+
+## 2026-11-30 - Hide chunk rails with the road mesh
+
+- `race_culling_force_custom(strip,false)` hid the custom road mesh but returned
+  before hiding the strip's rail/sign visuals. A "culled" crossing loop still
+  appeared as a ring of neon rails and barriers, which matches the mid-race and
+  photo-orbit videos.
+- Hide the +268/+300 rail/sign visuals and notify their visibility callback
+  whenever the custom mesh is hidden. Re-showing still restores them.
+- Test: `test_prop_retention` checks the custom mesh and all nine rail visuals
+  are hidden together.
+- QA level: 2. Live replay of the ring/intersection pending.
+
+## 2026-11-30 - Hide only far crossing loops, not the near road
+
+- Re-enable foreign-road chunk hiding by default with a far-only rule: hide a
+  crossing chunk only when it is more than 160 blocks and 180 m away, and never
+  inside the +/-160-block player window. A loop close enough to drive on is the
+  road surface and must stay visible.
+- Added `race_chunk_should_hide` and native coverage for near/far, crossing and
+  non-crossing chunks.
+- The 1:19-1:22 object is the distant track loop/intersection; the same rule
+  should hide it while leaving the immediate surface intact.
+- QA level: 2. Driving replay of 1:19-1:22 pending.
+
+## 2026-11-30 - Preserve the analysis-dump diagnostics on their own branch
+
+- `codex/analysis-dump` at `3d3d6e2` carries `SectionTrace.cs`, `TempoTrace.cs`,
+  the `NativeReelBridge` wiring and the build-script/csproj inclusion; `dfb1b17`
+  adds `reports/ANALYSIS-DUMP-HANDOFF.md`.
+- The installed diagnostic `ReRiff.ClientConfig.dll` is `2ef0e30c...` and both
+  trace switches are enabled in `client.ini`. Dump files stay outside the
+  repository.
+- `scripts/dev-install-client.py` now refuses to replace the diagnostic helper
+  unless `--component notify` or `--force` is used.
+- QA level: 1 (documented and preserved; diagnostic capture already validated in
+  the handoff).
+
+## 2026-11-30 - Hide complete type 11/12 arch strips near the car
+
+- Per-block tests hid only the arch blocks whose origin fell inside the band;
+  the rest of the ring remained visible. Type 11/12 strips now hide as one
+  structure when their local progress reaches the car (20-block lead-in/trail),
+  with the per-visual test as a fallback.
+- Added `race_structure_strip_near` and a native test for the local-progress
+  window.
+- The reported clip was paused/free-camera (`paused=1`); the occluder follows
+  the car's road, not an arbitrary photo camera. Driving replay still needed.
+- QA level: 2. Live driving replay of the 2:11 arch pending.
+
+## 2026-11-30 - Cull track arches and narrow the ordinary building band
+
+- The candidate trace identified the 2:11 obstruction as strip types 11/12:
+  track arches / overhead structures, which the occluder did not treat as
+  buildings at all.
+- Hide types 11/12 with a wider lateral band (30 m world or a +24 m screen
+  allowance) because their origin sits beside or above the road even though the
+  structure spans it.
+- Narrow ordinary building visuals (types 8/9/13) back to a 10 m screen band
+  and remove the lateral/overhead probes, which were hiding side buildings and
+  causing the reported pop-in/out.
+- Keep the candidate trace so any remaining type 11/12 or sign miss is visible.
+- Tests: `test_prop_retention` covers the narrow building band, the wide
+  structure band and the overhead/below-road cases.
+- QA level: 2. Live replay of 2:11 and the side-pop check pending.
+
+## 2026-11-30 - Probe building extents and trace near-candidate occluders
+
+- Test a small lateral footprint and, for objects near or above the car, an
+  overhead column instead of only the visual origin. Wide slabs and towers
+  whose origin sits outside the road band were staying visible.
+- Log up to five visible near-candidates per trace frame with their strip type,
+  position and progress so the remaining 2:07 obstruction can be identified as
+  a building visual or a sign/track section.
+- Tests: `test_prop_retention` covers a wide building whose centre is outside
+  the band; native culling tests pass under Wine.
+- QA level: 2. Live replay of the 2:07 obstruction pending.
+
+## 2026-11-30 - Adopt a stable-release optimization gate
+
+- Stable promotions now require the optimization pass in
+  `docs/agents/stable-release-optimization.md`: launcher cold/warm start, game
+  launch and load, long-track generation, mod/font initialization, music
+  search/index latency, caches and release payload size.
+- Record medians in `MODLOG.md` and `STATUS-handoff.md`; resolve or explicitly
+  accept any regression over 10% before promoting a prerelease to stable.
+- QA level: 0 (process policy).
+
+## 2026-11-30 - Stop culling the playable road and allow overhead occluders
+
+- Gate foreign-road chunk hiding behind `[graphics] hide_foreign_road`,
+  default `false`. A chunk that is actually part of the road ahead was being
+  hidden as a crossing, removing the surface immediately in front of the car.
+- Reject screen occluders only when they are far **below** the road. Overhead
+  bridges and towers were rejected by the symmetric height check and stayed in
+  the track view.
+- Tests: `test_prop_retention` covers overhead hits and below-road rejection;
+  native culling tests pass under Wine.
+- QA level: 2. Live replay of the 1:07 surface and 2:01 overhead cases pending.
+
+## 2026-11-30 - Accelerate local builds and split the release pipeline
+
+- Add `scripts/dev-install-client.py` for the fast local loop: build only
+  `ReRiff.Notify.dll` / `ReRiff.ClientConfig.dll`, back up the installed copies
+  content-addressed under `.bak/versions`, and install them without packaging.
+- Start the Linux and server build jobs immediately in the release workflow and
+  gate the packaging job on the existing checks. The previous pipeline waited
+  for every check before doing any build.
+- Build release-branded launcher/setup/updater and client DLLs in the reusable
+  check workflows and reuse those artifacts in the release instead of building
+  them twice.
+- Cache the pinned Zig/Python tools, pip, NuGet, Zig object caches, font packs,
+  Windows wheels and AppImage Docker layers between runs.
+- Skip re-extracting an already cached Zig toolchain.
+- Validation: `workflow_dispatch` with `publish=false` completed successfully
+  in 7m32s wall time (package job 94s) versus 13m52s before. The first run used
+  cold caches; client-checks still dominated at 5m49s including the release
+  artifacts.
+- QA level: 1.
+
+## 2026-11-30 - Reject zero-padding road samples from the occluder polyline
+
+- The new `Occluder xyz` trace exposed `road_last=(0,0,0)`: a captured chunk
+  contained zero padding vertices, so the road polyline ran back to the world
+  origin. That bogus segment broke the building hit test as the car approached
+  and let the obstruction reappear.
+- Skip non-finite and all-zero chunk samples in both the normal window and the
+  finish fallback. A chunk with no valid samples no longer contributes.
+- The same trace confirms the live axis convention: player and road Y change
+  with elevation while X/Z stay horizontal (Y-up world space).
+- Tests: `test_prop_retention` covers zero-sample rejection; native culling
+  tests pass under Wine.
+- QA level: 2. Live replay with the filtered polyline pending.
+
+## 2026-11-30 - Keep occluders hidden while the car is inside them
+
+- Build the occluder road polyline from 160 blocks behind the car to 80 ahead,
+  instead of 4 behind. A building the car was driving through dropped out of
+  the forward-only window as soon as its origin passed the player, so it
+  reappeared while the car was still inside it.
+- Remove the synthetic player point from the normal window; the behind/ahead
+  samples now bracket the car. Keep it for the finish fallback, where the
+  nearest chunks are ahead of the player.
+- Extend the protected road-chunk window to 160 blocks behind and ahead, so
+  the surface under and around the car is never treated as a foreign crossing.
+- Log the player and first/last road sample XYZ with the culling trace to
+  confirm the game's axis convention and scale during live tests.
+- Tests: `test_prop_retention` covers the behind chunk window and fallback
+  polyline; full native culling tests pass under Wine.
+- QA level: 2. Live replay with the new `Occluder xyz` trace pending.
+
+## 2026-11-30 - Fix occluder depth alignment, below-road hiding and road protection
+
+- Compare a building with the road at the building's own camera depth instead
+  of a road sample at a different depth. The old comparison used the wrong
+  perspective and hid side blocks far too eagerly.
+- Reject a screen hit when the building is more than 60 m above or below the
+  road at that depth. City blocks below an overpass shared the road's screen X
+  and disappeared, then popped back when the hold expired.
+- Protect every road chunk inside the occluder sample window (block - 4 to
+  block + 80), not only the chunk containing the block index, so the surface
+  under and immediately ahead of the car cannot be culled.
+- Shorten the occluder hold from 120 to 45 frames (about 0.75 s) so a false hit
+  cannot hide a whole skyline for two seconds.
+- Tests: `test_prop_retention` covers below-road rejection, depth-aligned
+  screen hits, the shorter hold and the road-window protection.
+- QA level: 2. Needs a live replay on the reported track.
+
+## 2026-11-30 - Let operators require admin credentials on loopback
+
+- Add `RERIFF_ADMIN_LOCAL_BYPASS` (default `1`). When set to `0`, requests from
+  the container's own loopback also need the admin password or token, so a
+  tunnel or a shared host cannot open `/admin` without credentials.
+- Pass the setting through `compose.yaml` and document it in
+  `docker/server.env.example`.
+- Tests: 21 server identity/LAN tests pass, including loopback bypass on/off,
+  the Basic challenge, wrong password and token success.
+- QA level: 2. The experimental container image needs a republish.
+
+## 2026-11-30 - Add browser password authentication for the container admin
+
+- The container admin gate now accepts HTTP Basic credentials from
+  `RERIFF_ADMIN_USER` (default `admin`) and `RERIFF_ADMIN_PASSWORD`, so a
+  browser can open `/admin` off loopback without a custom header. Loopback
+  stays exempt and `X-ReRiff-Admin-Token` still works for scripts/proxies.
+- A missing or wrong password returns 401 with a Basic challenge when a
+  password is configured; with no password or token, remote admin stays 403.
+- Pass `RERIFF_ADMIN_USER`, `RERIFF_ADMIN_PASSWORD` and `RERIFF_ADMIN_TOKEN`
+  through `compose.yaml`, and document them in `docker/server.env.example`.
+- Tests: 20 server identity/LAN tests pass; the container smoke test checks
+  the 401 challenge, wrong password, Basic success and token success.
+- QA level: 2. Basic credentials travel with every request, so use HTTPS for
+  public deployments; the live image needs a republish.
+
+## 2026-11-30 - Prepare the 1.5.0-beta.9 experimental client beta
+
+- Bump `VERSION` to `1.5.0-beta.9` and add the security/stability release
+  notes, including the beta.8 fixes that were never published because its
+  native regression run failed.
+- Checks: release-metadata and client-update tests pass locally; the release
+  workflow reruns launcher, client, Windows-loader and package checks.
+- QA level: 1. The container `experimental` tag already carries the matching
+  server fixes from `reriff/experimental-server`.
+
+# ReRiff change log
+
+Completed work, newest first. One entry per change: what moved, what ran, the QA
+level reached and what is still unverified. QA levels are defined in `AGENTS.md`.
+User-facing release text stays in `RELEASE-NOTES.md`; live state is in
+`STATUS-handoff.md`.
+
+## 2026-11-30 - Send the admin token in the container recreation test
+
+- `docs/tests/test_container.py` now starts the container with
+  `RERIFF_ADMIN_TOKEN` and sends the admin header, matching the new
+  non-loopback admin gate.
+- `docs/tests/test_auth.py` now expects a wrong password to be rejected with
+  403 instead of silently reusing the account; the game derives credentials from
+  its Steam ID, so a correct password still reaches the same user.
+- Checks: syntax compile; covered by the container workflow.
+- QA level: 1.
+
+## 2026-11-30 - Keep trace logging from turning admin denials into 500s
+
+- `trace-server.py` now leaves the response untouched when an earlier
+  `before_request` aborts before the trace context exists. The admin gate's 403
+  no longer becomes a 500 during response finalization.
+- Tests: the traced non-loopback admin request returns 403; full server/LAN
+  suite passes (20 tests).
+- QA level: 1. Container smoke still needs a rebuilt image.
+
+## 2026-11-30 - Require HTTPS for launcher downloads
+
+- Reject non-HTTPS update URLs before opening WinINet and set
+  `INTERNET_FLAG_SECURE` on update and private-Python downloads.
+- Cover the rejected HTTP path in `test_update_download_errors`; use bounded
+  stage removal for the fixture cleanup.
+- Checks: launcher/setup/updater build; `test_update_download_errors` and
+  `test_python_runtime` pass under Wine.
+- QA level: 2. Redirect validation and temp-directory randomization remain open.
+
+## 2026-11-30 - Raise launcher stack headroom and bound stage removal
+
+- Build the launcher, setup and updater with an 8 MiB Windows stack reserve so
+  the existing 64 KiB path buffers do not overflow the default 1 MiB main thread.
+- Make private-Python stage removal use heap path buffers and a 64-level depth
+  cap instead of two 128 KiB stack buffers per recursion.
+- Checks: launcher/setup/updater build; `test_python_runtime` passes under Wine,
+  including nested stage removal.
+- QA level: 2. Argument quoting, temp-file TOCTOU and UI-thread safety remain
+  open.
+
+## 2026-11-30 - Stream Windows package extraction and tighten runtime errors
+
+- Extract the Windows server archive in 64 KiB chunks and count actual
+  decompressed bytes against the 256 MiB cap, instead of trusting ZIP headers.
+- Replace `assert` in `entry.py --self-test` with explicit errors.
+- Treat malformed or missing process records and already-stopped local servers
+  as normal states instead of uncaught exceptions.
+- Tests: 5 Windows package tests pass, 1 Windows-only test skipped.
+- QA level: 1. The native launcher stack/quoting pass remains open.
+
+## 2026-11-30 - Bound request bodies and make local writes durable
+
+- Cap request bodies at 16 MiB in Flask and Waitress, cap batch operations at
+  100, query `limit` at 10,000 and regex patterns at 256 characters.
+- Skip tracing `GET /` healthchecks.
+- Write stored objects and uploaded files through the fsynced atomic writer;
+  read a single object by its path instead of scanning the class directory.
+- Catch `KeyboardInterrupt` in the container entrypoint so `docker stop` can
+  exit cleanly.
+- Tests: 19 server identity and LAN tests pass, including the new size/batch
+  bounds. Container smoke still needs a rebuilt image.
+- QA level: 1. Remaining native launcher and CI packages are open.
+
+## 2026-11-30 - Gate admin and protect user credentials
+
+- Container `/admin` and `/admin/api/*` now require loopback or an explicit
+  `RERIFF_ADMIN_TOKEN`; the local LAN app keeps its loopback-only control gate.
+- `_User` records store PBKDF2-SHA256 password hashes, never plaintext; legacy
+  plaintext records migrate on the next successful login and are rejected if the
+  password is wrong.
+- `/classes/_User`, `/batch` and `/admin/api/classes/_User` redact passwords,
+  hashes, salts and session tokens.
+- `/logout` revokes the presented session token.
+- Request logging is disabled when tracing is off, redacts the session header,
+  and omits login and `_User` bodies.
+- Tests: 18 unit tests pass across server identity, path/file hardening, admin
+  gating and credential lifecycle. Container smoke still needs a rebuilt image.
+- QA level: 1. Container smoke and the remaining native/CI packages are open.
+
+## 2026-11-30 - Reject path traversal and harden server file responses
+
+- Add strict path components and real-path containment for classes and files.
+  `.`/`..`, leading dots, separators and symlink escapes are rejected; `/batch`
+  rejects traversal components instead of treating `..` as a class.
+- Serve `/files/*` as `application/octet-stream` with `Content-Disposition:
+  attachment`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: sandbox`.
+- Split the local control status into a public `instance_id`; the 64-character
+  stop token is no longer echoed by `/reriff-local/status`. `LocalServer.ready`
+  compares the instance ID and keeps a read-only fallback for older servers.
+- Use `secrets.choice` for object IDs and session tokens.
+- Tests: `scripts.test_server_identity` and `scripts.test_local_server_lan`
+  pass (16 tests); `docker/smoke_test.py` gained traversal and file-header
+  checks but was not run without rebuilding the container.
+- QA level: 1. Container smoke and admin/auth redaction are still open.
+
+## 2026-11-30 - Make the screen corridor perspective-correct
+
+- The fixed 12% screen corridor hid 39-46 buildings per trace sample and made
+  side objects pop back after the 2 s hold, even though the obstruction was
+  hidden correctly.
+- Replace the fixed NDC width with a depth-aware limit: road half-width plus
+  8 m at the road point's depth. A distant side object now gets a much narrower
+  horizontal tolerance; near blockers keep a wider one. The hysteresis pad is
+  reduced to 0.02 NDC.
+- The 2 s hold remains for real hits.
+- Checks: `test_prop_retention` covers screen-side, screen-edge with hysteresis,
+  high-object and hold cases; native client builds. Installed
+  `4399a186cf5a97f01e9fd7758344092c4f4d01a63e3adfe2911a1e9b1ae29edc`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+- Open: if side pop-in remains, compare with `hide_occluders=false` to separate
+  the occluder from retention. If the obstruction stops hiding, widen the
+  +8 m object margin, not the fixed NDC corridor.
+
+## 2026-11-30 - Narrow the screen corridor and hold occluders
+
+- The screen-space corridor was too wide horizontally: it hid many roadside
+  buildings and toggled them at the edge. Narrow the x corridor from 0.16 to
+  0.12 and reduce the on-road building radius from 4 m to 3 m.
+- Increase the vertical band from 18 m to 60 m so tall structures above the road
+  are still covered.
+- Add a 120-frame (about 2 s) hold after a fresh hit. The same building no longer
+  alternates visible/hidden while the camera crosses the corridor edge.
+- The hold list is pruned once per frame and cleared when a new track is built.
+- Checks: `test_prop_retention` covers narrow screen-side, high-object at 60 m,
+  hold expiry/prune, and the existing track/finish cases; native client builds.
+  Installed `8580b5a2c558354a06f57e40196c72a8c696169b96386679019c9092c1b0d158`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+- Open: if roadside flicker remains, narrow the x corridor to 0.10; if the
+  obstruction still appears after the hold, increase the hold before widening.
+
+## 2026-11-30 - Replace the near-building band with a screen-space road corridor
+
+- The 22 m near-building band reintroduced roadside flicker on Gackt - Vanilla
+  and still missed the medium mid-track obstruction. Remove it; the world-space
+  building test is back to the road-width band.
+- Add a camera-projected road corridor. The final race camera is read each
+  frame; a building is hidden when its origin projects within 8% of half-width
+  from the current road centreline and it is nearer than that road point. This
+  follows the actual view instead of a world lateral radius.
+- Trace `screen_camera=1` when the camera pose was available.
+- Checks: `test_prop_retention` covers on-road, screen-over-road, screen-side,
+  behind-camera, high-object, hysteresis and finish-overshoot cases; native
+  client builds. Installed
+  `9260ff9624e140dedb03b234ee991587b6e7d0af05785e046a7683197d5b2f67`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+- Open: if the obstruction remains with `screen_camera=1`, the object's origin
+  projects outside the corridor or it is not a type 8/9/13 visual. Add a
+  candidate trace for its type and position before widening anything.
+
+## 2026-11-30 - Align the client default balance with the server
+
+- Promote the interval discount policy from the local `singleplayer.ini` to the
+  client default: 20% at level 10, then five percentage points every five levels,
+  capped at 50%. The packaged server `balance.json` already used these values.
+- Keep `discount_mode=legacy` selectable with the original 10/20/30 milestones.
+  `ProgressionRewards.DefaultDiscount` now matches the interval default.
+- Update `README.md` and the progression wiki page so the interval policy is the
+  documented default rather than a custom example.
+- Checks: `ProgressionLevelsSmoke` (3,643 checks) and `ProgressionRewardsSmoke`
+  pass in a net8 harness; `Progression/test_balance.py` passes 15 tests and
+  confirms the server defaults and fixture still match; managed client builds.
+  Installed `ReRiff.ClientConfig.dll`
+  `ff2e73deb5e53ba766740bea6122c907ab089bcc40ffc040b944f37ffe055573`.
+- Build note: host .NET 8 with OpenSSL 4 rejects SHA-1 strong-name signing. The
+  managed build was signed with the .NET 6 SDK container on OpenSSL 1.1.1; use
+  the release CI or that container for future local managed builds.
+- QA level: 2. Existing local `singleplayer.ini` already has the same values.
+
+## 2026-11-30 - Widen the occluder band for close buildings
+
+- A medium type 8/9 obstruction remained mid-track on Gackt - Vanilla with
+  `occluders=0/0/0`: its mesh origin sat outside the 10 m road band even though
+  the facade covered the track.
+- Buildings within 100 m now use a band that widens toward the car (radius 4 m
+  at 100 m, 16 m at the car, so the limit grows from 10 m to 22 m). The track
+  polyline now starts at the car so a close side object is measured against the
+  view line, not the next chunk sample.
+- Checks: `test_prop_retention` covers the near scale, the car-start point and
+  the finish overshoot; `test_retention_trim` and `test_track_pool` pass;
+  `--component client` builds. Installed
+  `c2d46e89a267127cfdf09986153a6a62e068bf86c130469221cf65fecdf1ad25`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+
+## 2026-11-30 - Keep road samples at the track finish
+
+- The finish block estimate can overshoot the last road chunk, leaving the
+  sample window with no chunks. `track_points` dropped from 24 to 8 to 4 and the
+  pass fell back to a straight line, so a medium obstruction on Gackt - Vanilla
+  was never tested.
+- Fall back to the nearest chunks by block gap instead of the straight line, and
+  trace `occluder_block` beside `track_points`.
+- Checks: `test_prop_retention` adds the overshoot case and passes under Wine;
+  `test_retention_trim` and `test_track_pool` pass; `--component client` builds.
+  Installed `88ef463108ec8b8b3de096482e9343682611301a3e3272e26a8de4003672b08b`.
+- QA level: 2. Retest on Gackt - Vanilla pending.
+
+## 2026-11-30 - Cull only geometry that crosses the current road
+
+- Replace the 30 m forward corridor with a track-crossing test. Each road chunk
+  now keeps eight centre-line samples; an object is hidden only within half the
+  road width plus its radius, with a hysteresis margin for already-hidden
+  visuals.
+- Track chunks hide only when one of their own samples crosses the current road,
+  within 120 m. The current/nearest/close-chunk protection is unchanged.
+- The trace adds `track_points=<n>` beside `occluders=...`.
+- Checks: `test_prop_retention` (track crossing, side/elevated misses,
+  hysteresis, foreign progress) and `test_retention_trim` pass under Wine;
+  `--component client` builds. Installed `ReRiff.Notify.dll`
+  `7026827447e332662cc2311aa34f3d02704a6499f91d641eece7e4a090ec4d17`; previous
+  `9b2c2277...` saved at `/tmp/opencode/ReRiff.Notify.dll.pre-occluder`.
+- QA level: 4. Playtest on Hanataba No Kimi (22,713 m, 4,930 blocks, tier 10):
+  no roadside flicker; `track_points=24` and `occluders=0/0/0` apart from two
+  samples with one chunk (`0/0/1`).
+- Open: one small intersection near the finish remains visible; it is outside
+  the road-width band. If a larger obstruction appears, extend the per-class
+  band or add a sightline test; do not restore the corridor.
+
+## 2026-11-30 - Add a read-only game-state log inspector
+
+- Add `scripts/inspect_game_state.py`: parse the latest track prewarm, retention,
+  release window, occluder counts, strip states and string aliases into JSON.
+- `--check` fails on skipped road chunks or a refusal after the latest prewarm.
+- Tests: `python3 -m unittest scripts/test_inspect_game_state.py -v` (5 pass).
+- Current log: 21,814.1 m, 5,403 blocks, 97 chunks, tier 10,
+  `occluders=0/0/3`, 18 aliases.
+- QA level: 1 for the tool. It reports game state; it does not exercise gameplay.
+
+## 2026-11-30 - Adopt project memory, QA levels, behavior gate and compatibility matrix
+
+- Add `STATUS-handoff.md` for live state and this file for completed work.
+- Define QA levels 0-5, the behavior gate and file-ownership lanes in `AGENTS.md`.
+- Add `docs/agents/compatibility.md` and route it from the agent index.
+- Add the component map, lane rules and merge gate to the developer wiki.
+- Checks: `git diff --check`; documentation link review.
+- QA level: 0 (process and documentation only).
+- Playtest: not applicable.
+
+## 2026-11-28 - Protect the current road chunk from the occluder pass (`6a82d0e`)
+
+- Treat any chunk containing the player block as protected, in addition to the
+  nearest chunk and chunks within 2 m.
+- Disable chunk hiding when the average block mapping lands in no chunk, so the
+  surface under the car cannot disappear.
+- Checks: `client-checks` and native tests green at `6a82d0e`.
+- QA level: 2. Playtest pending.
+- Open: the previous run showed `occluders=0/0/3` with a missing road surface and
+  visible buildings.
+
+## 2026-11-28 - Hide occluders that cross the current road (`47b7b0c`)
+
+- Split generated road into 512-vertex chunks and hide chunks whose block progress
+  is far from the player and whose bounds enter the 35 m corridor.
+- Hide type 8/9 blocks and type 13 buildings in the corridor; keep the pass behind
+  `[graphics] hide_occluders`.
+- Checks: `test_prop_retention` corridor, foreign-progress and near helpers.
+- QA level: 2. Playtest showed remaining buildings and a hidden road surface.
+- Open: type 11/12 and props are not covered.
+
+## 2026-11-28 - Give each custom car a unique paint name token (`763a452`)
+
+- Rewrite each custom car's `packName` to `<source>_<car>` and register its text
+  through the native string alias.
+- Keep the composed Common bank in stock order; stop overwriting the shared
+  `alfpack10` token.
+- Checks: `CarComposerSmoke` (unique token per car, stock Common bank unchanged),
+  managed client build.
+- QA level: 3. Garage text not yet confirmed in a playtest.
+
+## 2026-11-28 - Use a Strawberry-style shuffle bag (`7cba8b2`)
+
+- Replace the independent random roll with a Fisher-Yates bag consumed without
+  replacement; refill only after every other track has played and exclude the
+  current track.
+- Reset the bag when the folder or library snapshot changes.
+- Checks: picker search and shuffle native tests, `PickerSearchSmoke`.
+- QA level: 4.
+
+## 2026-11-27 - Restore LB/RB tab switching (`53fceed`)
+
+- Keep LB/RB identity-mapped in the XInput proxy instead of removing them.
+- Show Previous tab and Next tab in the launcher Controller rows and migrate an
+  old `none` binding.
+- Checks: launcher/native checks, controller save and remap tests.
+- QA level: 4.
+
+## 2026-11-26 - Allow readable ranges to cross memory regions (`958ed3b`)
+
+- Walk multiple committed regions in `readable()` so a range across a page
+  boundary is accepted.
+- Checks: Windows-only `test_progression_view` passes under Wine.
+- QA level: 2.
+
+## 2026-11-26 - Convert the release window to world units (`bebbb4b`, `d53248e`, `7a088fa`)
+
+- Scale retention across props, nodes, ramps, buildings and full-track road
+  capture.
+- Convert the block window to world units for barricade and ramp release; keep
+  score-zone rails and type-10 special blocks vanilla.
+- Checks: `test_retention_trim`, `test_prop_retention`, live tier logs at 10/1/5.
+- QA level: 4. Destructible coverage remains track-dependent.

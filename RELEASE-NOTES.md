@@ -1,3 +1,195 @@
+# ReRiff 1.5.0-beta.9 — Security and stability pass
+
+## In-game summary
+
+- Launcher downloads now require HTTPS.
+- Server admin opens only from the host or with an admin token.
+- Server passwords are stored hashed and never sent back.
+- Uploaded files and class paths are checked before use.
+- Oversized requests and batches are rejected.
+- Windows server installs stop at a 256 MiB extraction limit.
+- Local server status and stop stay on the local machine.
+- Includes the beta.8 wall, track, retention and car fixes.
+
+## Full release notes
+
+- Require HTTPS for launcher update and private-Python downloads. A non-HTTPS URL is refused before WinINet opens it, and both downloads set `INTERNET_FLAG_SECURE`. The update fixtures cover the rejected HTTP path.
+- Give the launcher, setup and updater an 8 MiB Windows stack reserve, and remove private-Python stage directories with heap path buffers and a 64-level depth cap instead of large per-call stack buffers. Nested stage removal is covered by the native test.
+- Contain every server class and file path with `realpath` plus `commonpath`, reject dot, separator and NUL components, and return 400 for an invalid name. Ghost alias resolution uses the same check.
+- Serve uploaded files as `application/octet-stream` attachments with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox` instead of guessing an active type from the name.
+- Gate the container admin panel on loopback or a constant-time `RERIFF_ADMIN_TOKEN` header. A LAN client cannot read the admin page or its API without the token; the local server keeps its loopback-only admin rule. The smoke and container tests send the token.
+- Replace plaintext user passwords with salted PBKDF2-SHA256 hashes (120000 iterations). A wrong password now returns 403 instead of logging into an existing account; old plaintext records are upgraded on the next successful login. Passwords, hashes, salts and session tokens are redacted from class queries, single reads and batch results, and logout clears the stored token.
+- Cap request bodies at 16 MiB in both Flask and Waitress, cap `/batch` at 100 requests, cap query limits at 10000, cap `$regex` operands at 256 characters, and write objects and uploads atomically.
+- Keep the launcher control token out of `/reriff-local/status`; the public status response now carries an `instance_id`, while the token stays in the private process record and the stop request. Malformed process records and already-stopped servers are handled as normal states.
+- Stream Windows server ZIP extraction in 64 KiB chunks and count actual decompressed bytes against the 256 MiB cap. `entry.py --self-test` reports explicit errors instead of using assertions.
+- Leave an aborted request alone in the trace hook, so an admin 403 no longer becomes a 500 while finalizing the response.
+- Include the 1.5.0-beta.8 fixes from the section below: broken walls clear, long-track surfaces load, retention covers props, ramps and buildings, LB/RB switch tabs again, shuffle uses a no-repeat bag, custom cars keep their names and paint tokens, the occluder screen corridor is perspective-correct, and the default paint discount reaches 50% at level 40.
+- Validation: 20 server identity, LAN and auth regression tests; Windows package tests; container smoke, multiplayer, recreation and inherited API suites; launcher/setup/updater builds; and the launcher update, Python runtime and Steam argument tests under Wine.
+
+# ReRiff 1.5.0-beta.8 — Destructible wall and car slot fixes
+
+## In-game summary
+
+- Broken walls now clear; intact walls stay loaded.
+- Track surfaces load from the start on long tracks.
+- Retention tiers now scale props, ramps and buildings too.
+- LB/RB switch tabs on the chart and Recent Tracks screens again.
+- Shuffle uses a no-repeat bag instead of an independent random roll.
+- Custom cars keep their own default paint names.
+- Hide only road-crossing geometry; roadside scenery stays visible.
+- Custom cars keep their names and menu text stays intact.
+- Default paint discounts now reach 50% at level 40.
+
+## Full release notes
+
+- Destructible walls now meet base expectations: an intact wall stays loaded by retention, and a broken wall clears exactly as in the vanilla game. `gaPropBase.forceBreak` marks the prop at `+493`; retention now respects that flag in both the visibility pass and the snapshot re-add, instead of checking the unused `+502` byte and forcing smashed walls back on screen.
+- Raise the barricade and ramp release window from the vanilla `-30` to the retained behind window, converted from the tier's block window to world units once the track capture is known. The trace logs `Retention release window: ... world units` so it can be compared with the strip window.
+- Apply the visual-retention tier to props, prop nodes and ramps, not only the block pool. The tier's behind/ahead block window is converted to world units once per track and used to stop re-adding props or forcing ramps that have fallen behind it. The trace still reports the active prop snapshots.
+- Type 13 buildings follow the visual-retention window when the slider is above 0. The base game hides a building two units behind the car; retaining it costs draw calls behind the track, so `[graphics] retain_buildings=false` restores the previous vanilla behaviour (the default is `auto`, which follows the slider). The trace logs `Buildings: mode=..., strips=..., blocks=..., visible=...` for A/B comparison.
+- Capture the whole road at every retention tier. The live road mesh is hidden when chunks exist, so the tier must control how much stays loaded, not how much road is generated; the old tier-scaled capture left the road missing after the captured range at low tiers.
+- Restore LB/RB in the SDL3 XInput proxy. They are the native previous/next-tab buttons on the chart and Recent Tracks screens; older launchers wrote `[controller] lb=none` and `rb=none`, which removed them from the virtual pad. The Controller tab now shows Previous tab and Next tab and migrates an old `none` value to the identity binding.
+- Use Strawberry's shuffle-all rule for the picker. The previous roll chose uniformly with replacement and only re-rolled when the immediate last path came up, which biased the result. The picker now keeps a shuffled bag of the current folder, consumes it without replacement, and refills it only after every other track has played; the current track is excluded from the new bag. The bag resets when the folder or the library snapshot changes.
+- Give each custom car its own paint pack name tokens. Customs packages commonly reuse the stock `alfpack10` token for the added paint; the old composer overwrote that one shared token with the last car's text, so Baby inherited PATTY's paint name even though the livery differed. The composer now rewrites each custom car's `packName` to `<source>_<car>` and registers the package's text through the native string alias, leaving the stock Common bank untouched.
+- Add a default-on occluder pass for generated tracks that loop back over themselves. Road chunks are split finer (512 vertices instead of 2000) and each chunk keeps eight centre-line samples. The chunk containing the player's block, the nearest chunk, and any chunk within 2 m are always visible; if the average block mapping does not land in a chunk, chunk hiding is disabled so the surface under the car cannot disappear. Another chunk is hidden only when one of its samples crosses the current road, within 120 m. Buildings and scenery blocks are hidden only when they are within half the road width plus their own radius, with a small hysteresis margin; a roadside object that does not cross the track stays visible instead of toggling with the car. `[graphics] hide_occluders=false` disables the pass; the culling trace reports `occluders=<buildings>/<blocks>/<chunks>`, `track_points=<n>`, `occluder_block=<n>` and `screen_camera=<0|1>`. The crossing test keeps roadside scenery at the road-width band. Buildings are also projected against the final race camera and hidden when they fall inside the road's perspective screen corridor: the road half-width plus 8 m at the road point's depth, with a small hysteresis margin. A fresh hit holds the visual hidden for about two seconds, so a building cannot alternate at the corridor edge. Tall structures use a 60 m world-space vertical band; the horizontal on-road radius is 3 m. At the finish, the sample window falls back to the nearest track chunks instead of a straight line, so the final curve keeps the same crossing test.
+- Size the road capture buffer for the whole track and reuse it between races. The old 40000-vertex cap wrapped the road mesh on tracks longer than about 4400 blocks, so the end-of-track vertices overwrote the beginning and the road surface was missing until the car passed the wrapped range.
+- Align the default paint-discount policy with the packaged server: interval mode, 20% at level 10, then five percentage points every five levels, capped at 50%. Existing `singleplayer.ini` files keep their values; `discount_mode=legacy` restores the 10/20/30 curve.
+- Regenerate the custom unlock manifest from the composed `unlocks_pc` tables instead of copying a package's per-mod manifest. Two car mods that ship different manifests no longer abort car slot preparation, and the manifest always matches the composed tables.
+- Read a car package's own `strings/tokens.dat` only to locate its source name token. The composed Common table stays in stock order, so native string indices and menu labels do not shift; per-package overrides still supply names such as the 1967 car's `Baby`.
+- For a new car package that writes its name on the donor token (Customs 0.3.6-beta.4 and later), use that text for the add-on car name and keep the stock donor's own name. The game's stock string table does not register new Common tokens, so the native alias below resolves `Car_<id>` in the garage.
+- Add a native string-manager alias for add-on car names. The composer registers the donor-derived name and `Car_<id>` resolves through a synthetic handle, so the garage shows the custom name without shifting native Common indices. Customs 0.3.6-beta.6 writes the same car name to all eight locale banks; the alias uses the composed US text.
+- Release the previous race's road chunk buffers when the track changes instead of leaking them.
+- Rebuild the road capture when the live type-0 strip or the generated track length changes, not only when the track manager object changes. The menu preview and the race share the manager singleton, so a short preview track could leave its chunks in place for a full race and the road would disappear once the car passed the preview range.
+- Validation: native retention, prop, track-pool and scrobbler regressions, managed client build, packaging release-metadata and release-note checks.
+
+# ReRiff 1.5.0-beta.7 — Track visual retention
+
+## In-game summary
+
+- Visual retention 0-10 keeps more road, wall and prop scenery loaded.
+- Road chunks render from below; ramps and edge barriers stay loaded.
+- Launcher labels and tooltips now use setting names.
+
+## Full release notes
+
+- Add the launcher and `client.ini` `[graphics] visual_retention` setting, 0-10. 0 is vanilla; higher tiers use a larger visual pool and a symmetric behind/ahead block window. Tier 10 uses the largest window the tier ladder drives. Restart required.
+- Split the captured road mesh into full-track chunks, including the pre-start range. Each chunk carries both triangle windings so the road is solid from below, and the live road mesh is hidden while chunks are present.
+- Retain the type 2/3 edge barrier behind the car by enlarging the wall vertex pool and skipping the triangle erase, so the barrier accumulates over the driven track.
+- Keep type 8/9 block visuals and the active prop/prop-node vectors in the retention pass. Props and nodes removed by `gaPropManager` are re-added from a live snapshot with a vtable check; exploded props are excluded and broken prop-node pieces keep their hidden state.
+- Clear the visual frustum-cull flag for retained blocks, props, ramps and sign bases, and force two-sided D3D9 rendering while retention is active, so ramp backs, wall backs and the road underside stay visible.
+- Leave score-zone scrolling rails and type-10 special blocks vanilla in this beta; they are not part of the retention scope yet.
+- Name launcher and installer controls by function: button and checkbox text is the setting name, tooltips state scope, values and restart requirements, and long policy text moved out of the UI.
+- Validation: packaging release-metadata tests, client-update tests, UI asset exports, launcher/setup build, native retention regressions, and the release workflow's launcher, client and Windows-loader checks. Live testing covered free look and photo-mode road, wall, ramp, fan and breakable-wall retention; destructible prop coverage can still vary by track.
+- Known limitations: prop and destructible-wall retention is best-effort; type-10 special blocks and score-zone rails remain vanilla; retention applies to the experimental channel only.
+
+# ReRiff 1.5.0-beta.6 — Shuffle picker and permanent-level bar fix
+
+## In-game summary
+
+- In the song picker, **R3** or **Ctrl+R** shuffles: it picks a random file from the current folder and its subfolders, skips folders, starts the song, and avoids repeating the last random song when other candidates exist.
+- The picker header now reads: `Search (Y / Ctrl+F)  Shuffle (R3 / Ctrl+R)`.
+- The Profile main-level bar now uses the native fractional level, so it moves within the current level instead of appearing full.
+- The beta.5 photo mode, complete HUD hiding, DOF/bloom toggles and launcher Controls/Graphics options remain.
+
+## Full release notes
+
+- Add R3/Ctrl+R shuffle to the native file picker. It uses the existing recursive picker-search snapshot (MyMusic, saved music roots and the currently open folder), filters to files under the current folder tree, and starts the chosen song through the original `onFileSelected` path.
+- Folders are never selected. Search-filtered pickers shuffle within the current result context. If the chosen file is the same as the previous random song and another candidate exists, it re-rolls among the other candidates.
+- Add the `Search (Y / Ctrl+F)  Shuffle (R3 / Ctrl+R)` header hint. Ctrl+R is consumed by the picker search window hook and triggers the same shuffle path as R3.
+- Fix the permanent-level Profile bar. `gaDriverLevel.getDriverProfileLevel` returns the level plus fractional progress; the display had been looking up a separate table and could pin the bar at `1.000`. It now uses the native fraction directly. At 71,563,334 XP and level 33, the bar shows about 86% toward the 75,000,000 threshold instead of 100%.
+- Keep the recursive shuffle scan asynchronous. R3/Ctrl+R retries for a short window while the library snapshot is still being built, then reports when no files exist under the current folder.
+- Known limitation: the experimental track-culling switch still reports `volumes=0` on the tested tracks. The culling retarget is being worked on separately and is not claimed as fixed in this beta.
+- Validation: native picker alphabet/search tests, Ctrl+R request test, managed ClientConfig build, launcher/native checks, and the existing beta.5 checks. The beta.5 photo-mode, HUD, post-effect and launcher notes remain in the section below.
+
+# ReRiff 1.5.0-beta.5 — Photo mode, post-effect switches and HUD fixes
+
+## In-game summary
+
+- Photo mode: **L3+R3** (or **F9**) pauses the race without opening the pause menu, hides the complete HUD, pauses the music and detaches a free camera. The same chord resumes the race.
+- Free camera: left stick/WASD move, right stick/mouse look, LB/RB or Q/E down/up, right trigger or Shift boost.
+- Select/View now hides the whole HUD, not only the text elements.
+- **L3+A** toggles depth of field; **L3+X** toggles bloom. **F10** and **F11** are keyboard fallbacks.
+- The launcher Graphics tab exposes global Bloom and Depth of field defaults, plus the experimental track-culling switch.
+- The Profile main-level bar now moves within the current level instead of showing a fixed level/40 fraction.
+
+## Full release notes
+
+- Add experimental race photo mode. It uses the race pause byte directly, so the world freezes without pushing the pause menu. It writes a free camera matrix after the camera manager tick, restores the normal camera on exit, and yields automatically when results or a finish camera takes over.
+- Photo-mode controls: right stick or RMB/mouse look, left stick or WASD move, LB/RB or Q/E vertical, right trigger or Shift boost. FOV and camera distance remain the normal race values.
+- Default photo-mode chord is `left_thumb+right_thumb` (L3+R3); default keyboard key is F9. Bindings, speed, HUD hiding and a separate photo-strafe inversion are in `[camera]` and `[controls]` in `client.ini`.
+- Pause and resume race music with photo mode through the original music-source vtable. Photo mode only resumes music that it paused, so the normal pause menu remains authoritative.
+- Separate right-stick look inversion from photo-mode left-stick strafe inversion. `invert_x`/`invert_y` affect look; `photo_invert_strafe` affects only movement. Defaults remain right-is-right.
+- Select/View now applies the complete `gaHUDManager` owner mask, so the full HUD hides and restores instead of only text elements.
+- Add global depth-of-field and bloom switches. The native layer hooks the `elGraphicsDevice` DOF and bloom vtable entries, validates that both original targets are executable, and forwards unchanged when enabled.
+- Add in-game hotkeys: L3+A toggles DOF, L3+X toggles bloom. F10/F11 are keyboard fallbacks. Hotkeys toggle the current session only; the launcher checkboxes are the persistent defaults.
+- Keep all client graphics settings in `client.ini`: resolution, display mode, anti-aliasing, UI scale, recent-track limit, track culling, bloom and depth of field. `server.ini` remains server and launcher configuration only.
+- Add an experimental track-culling switch. The trace is controlled by Camera diagnostic trace in Diagnostics and logs volumes, valid volumes, forced volumes and pause state. The switch currently reports `volumes=0` on tracks that do not expose `gaTriggerCullingVolume` sections; retargeting remains experimental.
+- Add a **Controls** tab after Graphics in the launcher with free-look camera settings, photo-mode settings, HUD and photo bindings, speed, strafe inversion and mouse look. The Diagnostics tab owns the camera/culling trace.
+- Add the **Close launcher** checkbox next to Play. When checked, the launcher hides when the game starts and exits when the game closes; unchecked keeps the existing minimize behavior. The choice persists immediately in `server.ini` `[launcher] close_on_game_start`.
+- Fix the permanent-level Profile bar. It previously used `level/40` below level 40 and appeared frozen between levels. It now uses the native threshold interval, so level 33 at 71,407,950 XP shows about 85.6% toward level 34 at 75,000,000 XP. The display log includes the fill value.
+- Validation: native menu build; managed ClientConfig build; launcher build; launcher tab/save/controls fixture; native post-effect hook, photo pause/HUD state, culling visibility and progression fill tests. Existing livery-merge, car-slot, cache, save, client and progression checks remain in the beta.4 and earlier lines below.
+- Known limitations: photo mode is race-only; the track-culling retarget is still experimental; hotkeys are session-only; no live-player gate is added for photo mode.
+
+# ReRiff 1.5.0-beta.4 — Configurable free-look and HUD controls
+
+## In-game summary
+
+- Select/View toggles the HUD during a race.
+- Free-look and HUD bindings are configurable for controller and keyboard.
+- The launcher has a Controls tab after Graphics for camera and bindings.
+
+## Full release notes
+
+- Add `[controls]` settings in `client.ini`:
+  - `free_look_button` (default `right_thumb`), `free_look_key` (default none), `free_look_mouse` (default `right`).
+  - `hud_button` (default `back`/Select/View), `hud_key` (default none).
+  - Button names include `a/b/x/y`, shoulders, sticks, start, back, and D-pad. Key names include letters, digits, F1–F24, arrows, space, enter, tab, escape, modifiers, numpad and `0xNN` virtual-key codes.
+- Wire Select/View through the original `gaHUDManager.toggleUI`, independent of Last.fm/ListenBrainz and independent of free look.
+- Keep the camera frame hook installed when no scrobbling provider is registered; the scrobble observer and enter callbacks are null-safe.
+- Add a launcher **Controls** tab after Graphics. It edits the free-look camera switch, FOV offset, distance multiplier, X/Y inversion, diagnostic trace, free-look/HUD buttons, keyboard bindings and mouse look button. Values are written to `client.ini`; restart the game to apply them.
+- Keep the preferred X/Y directions as the defaults; the invert checkboxes store `1` for the opposite direction.
+- Finish/results cameras still take control automatically; Select HUD toggling is a race-time binding.
+- Validation: native menu build, launcher build, and the launcher tab/controls fixture. Existing livery-merge, car-slot, cache, save and client checks remain in the beta.2 line below.
+
+# ReRiff 1.5.0-beta.3 — Experimental race free-look camera
+
+## In-game summary
+
+- Press the right stick (R3) to toggle free look on the normal chase camera.
+- Right stick X/Y and the mouse (hold RMB) look around the car.
+- Free look automatically yields to the finish and results cameras.
+- Tune FOV, distance, and X/Y inversion in `client.ini`.
+
+## Full release notes
+
+- Add an experimental native free-look layer for the normal race camera. It keeps the normal camera's already-ticked matrix, then applies yaw/pitch around the car, so the normal camera's distance and field of view are preserved while looking around.
+- Toggle with the controller's right-stick click (R3). While enabled, right-stick X/Y and the mouse (right mouse button held, cursor recentered) control yaw and pitch. The camera recenters behind the car after a short idle; toggling off restores the normal camera immediately.
+- Free look does not override game-controlled camera transitions. A pending camera switch is left alone, and the results entry disables free look before the end camera appears.
+- Add `[camera]` settings in `client.ini`: `race_orbit` (opt-in), `free_fov_offset` (degrees added to the normal camera FOV), `free_zoom` (camera distance multiplier), `invert_x`, and `invert_y` (`0` is the preferred direction, `1` is inverted). `race_orbit_trace=1` enables the diagnostic trace.
+- Install the race-tick camera frame even when no scrobbling provider is configured; the scrobble observer and enter callbacks are now null-safe. This keeps the camera independent of Last.fm/ListenBrainz.
+- Keep the camera hook idle when free look is off: only the R3 poll runs, and the normal camera is restored once. The diagnostic trace is opt-in and off by default.
+- Validation: native client build; in-game tests for normal camera, R3 toggle, right-stick and mouse yaw/pitch, FOV/distance matching, finish-line yield, and results-camera restore. Existing livery-merge, car-slot, save, cache and client checks remain in the beta.2 line below.
+
+# ReRiff 1.5.0-beta.2 — Custom paint livery fix
+
+## In-game summary
+
+- Install livery mods for different paints of the same car at the same time.
+- Each package now contributes its selected paint instead of replacing the whole paint table.
+- Texture-only livery packages keep working, and custom car names stay intact.
+- Switching from a livery paint to a plain paint now clears the previous livery on custom cars.
+
+## Full release notes
+
+- Discover livery packages from `livery-maker.json` at the mod root. A package with both `origin.txt` and livery metadata is refused as ambiguous; car-slot packages continue through the existing composer.
+- Build the effective base from the stock archive, other enabled mods' configuration and strings, and the composed custom-car volume. Each livery package supplies only its `selected_pack_index` pack; every other pack is validated against the stock table and refused if the package changes more than one paint.
+- Deltas are discovered against the stock table and applied to the effective base. Composed custom-car names such as the Impala's `Baby` are preserved, and the matching `paint_pc.luac` / `.luac64` chunks are regenerated from the merged table.
+- Merge `strings/<bank>/<language>.str` edits index-by-index. Token order must match stock; `tokens.dat` edits are refused. Two packages editing the same name with different text are refused.
+- Copy and verify every non-configuration resource against the package's `resources[]` SHA-256 list. Identical duplicates are accepted, differing duplicates are refused.
+- Mount the merged livery volume after the composed car volume, so its complete paint table wins. The cache fingerprint covers package contents, base hashes and the composed car plan.
+- Normalize negative `livery` values to the native `0` no-decal value when composing custom-car paint tables and when merging livery packages. Authoring tools use `-1` for "no livery", but the garage keeps the previous decal when a plain paint follows a livery pack. Stock tables already use `0`.
+- Validation: new `LiveryMergeSmoke` covers two packs, string deltas over a composed base, decals, Lua emission, cache reuse, duplicate and multi-paint refusal, texture-only packages and decal invalidation. Existing car-slot, composer, cache, ghost and client checks must pass.
+- Built on the 1.4.9 stable line; the retired 1.4.1-beta.7 branch content is unchanged below.
+
 # ReRiff 1.4.9 — Custom car and paint names without shifting stock menus
 
 ## In-game summary

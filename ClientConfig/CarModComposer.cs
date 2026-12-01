@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 namespace ReRiff {
  internal static class CarModComposer {
   internal sealed class Package {internal string Folder;internal Dictionary<string,byte[]> Assets;internal List<CarSlotRegistry.Car> Cars;}
@@ -9,6 +11,25 @@ namespace ReRiff {
   static string Map(string value,string from,string to){if(value==from)return to;return value.Replace("/"+from+"/","/"+to+"/").Replace("/"+from+"_","/"+to+"_");}
   static void Remap(NativeCarConfig.Node n,string from,string to){n.Name=Map(n.Name,from,to);if(n.Type==0)n.Text=Map(n.Text,from,to);foreach(var c in n.Children)Remap(c,from,to);}
   static NativeCarConfig.Node Clone(List<NativeCarConfig.Node> nodes,string source,string donor,string target){var node=NativeCarConfig.Find(nodes,source)??NativeCarConfig.Find(nodes,donor);if(node==null)throw new IOException("Missing donor car configuration: "+donor);var copy=node.Copy();Remap(copy,source,target);if(source!=donor)Remap(copy,donor,target);copy.Name=target;return copy;}
+  // The authoring tools use -1 for "no livery"; native stock tables use 0.
+  // The garage keeps the previous decal when it sees -1 after a livery pack.
+  /* Paints from different packages routinely reuse the same stock packName
+   * token (for example alfpack10). A token has one text, so give each custom
+   * car its own synthetic token; CarModStrings registers the package text with
+   * the native string alias. */
+  internal static string PaintToken(string native,string source){return source+"_"+native;}
+  internal static void RewritePaintNames(NativeCarConfig.Node packs,string native){
+   foreach(var pack in packs.Children){
+    if(pack.Type!=2)continue;
+    var label=NativeCarConfig.Find(pack.Children,"packName");
+    if(label!=null&&label.Type==0&&!string.IsNullOrEmpty(label.Text))
+     label.Text=PaintToken(native,label.Text.ToLowerInvariant());
+   }
+  }
+  internal static void NormalizeLivery(NativeCarConfig.Node node){
+   if(node.Type==1&&node.Name=="livery"&&node.Number<0)node.Number=0;
+   foreach(var child in node.Children)NormalizeLivery(child);
+  }
   static void Put(List<NativeCarConfig.Node> nodes,NativeCarConfig.Node value){int i=nodes.FindIndex(n=>n.Name==value.Name);if(i<0)nodes.Add(value);else nodes[i]=value;}
   internal static Dictionary<string,byte[]> Compose(Func<string,byte[]> stock,List<Package> packages,CarSlotRegistry.State state){
    var output=new Dictionary<string,byte[]>(StringComparer.Ordinal);var cars=state.Cars.FindAll(c=>c.Active);cars.Sort((a,b)=>a.Slot.CompareTo(b.Slot));
@@ -34,7 +55,7 @@ namespace ReRiff {
    }
    foreach(string stem in new[]{"paint","paint_pc"}){
     string path="scripts/config/"+stem+".cfg";var tree=NativeCarConfig.Read(stock(path));var paint=Require(tree,"Paints");
-    foreach(var car in cars){var src=NativeCarConfig.Read(source(car,path));var clone=Clone(Require(src,"Paints").Children,car.Source,car.Base,car.Native);if(clone.Children.Count>9)throw new IOException("Car has more than nine paint packs");Put(paint.Children,clone);}Emit(output,path,tree);
+    foreach(var car in cars){var src=NativeCarConfig.Read(source(car,path));var clone=Clone(Require(src,"Paints").Children,car.Source,car.Base,car.Native);if(clone.Children.Count>9)throw new IOException("Car has more than nine paint packs");RewritePaintNames(clone,car.Native);NormalizeLivery(clone);Put(paint.Children,clone);}Emit(output,path,tree);
    }
    // Vehicle physics/audio tables vary by platform. Preserve all native tables
    // and only add an explicit per-car record where the donor has one.
@@ -47,11 +68,23 @@ namespace ReRiff {
    var configs=new HashSet<string>(StringComparer.Ordinal);
    foreach(string stem in new[]{"vehicleselect","unlocks","unlocks_pc","paint","paint_pc","vehicles","vehicles_pc","vehicleaudio"})
     foreach(string ext in new[]{".cfg",".luac",".luac64"})configs.Add("scripts/config/"+stem+ext);
+   /* The unlock manifest hashes one package's own unlocks_pc files. The
+    * composed table contains every active car, so a copied marker is always
+    * stale and two packages disagree on it. Regenerate it from the composed
+    * files after the merge instead of treating it as an auxiliary asset. */
+   const string markerPath="scripts/config/customs_unlocks.txt";
    foreach(var package in packages)foreach(var asset in package.Assets){
-    string path=asset.Key;if(configs.Contains(path)||path.StartsWith("strings/",StringComparison.Ordinal))continue;
+    string path=asset.Key;if(configs.Contains(path)||path==markerPath||path.StartsWith("strings/",StringComparison.Ordinal))continue;
     bool own=package.Cars.Any(c=>path.StartsWith("graphics/vehicles/"+c.Source+"/",StringComparison.Ordinal)||path.StartsWith("graphics/vehicles/decals/"+c.Source+"_",StringComparison.Ordinal)||path.StartsWith("graphics/be/hud/car/"+c.Source+"/",StringComparison.Ordinal));
     if(own)continue;byte[] existing;if(output.TryGetValue(path,out existing)&&!existing.SequenceEqual(asset.Value))throw new IOException("Conflicting auxiliary car resource: "+path);
     output[path]=asset.Value;
+   }
+   byte[] unlockCfg,unlockLua;
+   if(output.TryGetValue("scripts/config/unlocks_pc.cfg",out unlockCfg)&&output.TryGetValue("scripts/config/unlocks_pc.luac",out unlockLua)){
+    using(var hash=SHA256.Create()){
+     Func<byte[],string> hex=delegate(byte[] value){return BitConverter.ToString(hash.ComputeHash(value)).Replace("-","").ToLowerInvariant();};
+     output[markerPath]=Encoding.ASCII.GetBytes("reriff-customs-unlocks-v1\n"+hex(unlockCfg)+"\n"+hex(unlockLua)+"\n");
+    }
    }
    return output;
   }

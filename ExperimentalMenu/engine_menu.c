@@ -84,6 +84,9 @@ static WCHAR heading[96]=L"Servers — applies after restart";
 static volatile LONG installed;
 static BOOL restarting,exiting;
 static DWORD restart_started;
+/* Defined with the culling controller after the photo camera; photo entry
+ * uses it to generate the full strip range on demand. */
+static void race_culling_prewarm(BYTE *base);
 #include "../NativeLauncher/restart_protocol.h"
 #define SERVERS_ID 1500
 #define SERVER_ACTION_BASE 1500
@@ -94,6 +97,34 @@ __declspec(dllexport) void __cdecl ReRiffShowError(const WCHAR *title,const WCHA
 static void log_line(const char *line) {
     if(!rr_log_ini(config_path,L"engine_menu"))return;
     rr_log_append(log_path,"engine_menu",line);
+}
+
+/* Last-resort fault record. The normal log path takes a mutex and reads INI
+ * files; this handler writes one bare line so a native access violation still
+ * leaves the faulting RVA in the game log. */
+static BOOL fatal_handler_installed;
+static LONG WINAPI reriff_fatal_exception(EXCEPTION_POINTERS *info) {
+    if(!info||!info->ExceptionRecord)return EXCEPTION_CONTINUE_SEARCH;
+    DWORD code=info->ExceptionRecord->ExceptionCode;
+    if(code!=0xC0000005&&code!=0xC00000FD&&code!=0xC000001D&&code!=0xC0000094&&code!=0xC0000409)
+        return EXCEPTION_CONTINUE_SEARCH;
+    BYTE *base=(BYTE *)GetModuleHandleW(NULL);
+    void *address=info->ExceptionRecord->ExceptionAddress;
+    unsigned rva=(unsigned)((BYTE *)address-base);
+    char line[256];
+    snprintf(line,sizeof(line),"Fatal exception code=%08X address=%p rva=%08X.",
+        (unsigned)code,address,rva);
+    if(*log_path){
+        HANDLE file=CreateFileW(log_path,FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,
+            NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+        if(file!=INVALID_HANDLE_VALUE){
+            DWORD written;
+            WriteFile(file,line,(DWORD)strlen(line),&written,NULL);
+            WriteFile(file,"\r\n",2,&written,NULL);
+            CloseHandle(file);
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 /* Refresh the readable label only after the managed side authenticated the
@@ -224,12 +255,29 @@ static BOOL exit_game(void){
 static BOOL (*request_exit)(void)=exit_game;
 
 static BOOL readable(const void *p,size_t count) {
-    MEMORY_BASIC_INFORMATION info;
-    if (!p || !VirtualQuery(p,&info,sizeof(info)) || info.State!=MEM_COMMIT
-        || (info.Protect&(PAGE_GUARD|PAGE_NOACCESS))) return FALSE;
-    uintptr_t start=(uintptr_t)p, end=(uintptr_t)info.BaseAddress+info.RegionSize;
-    return start<=end && count<=end-start;
+    if (!p) return FALSE;
+    uintptr_t address=(uintptr_t)p, remaining=count;
+    while (remaining) {
+        MEMORY_BASIC_INFORMATION info;
+        if (!VirtualQuery((const void *)address,&info,sizeof(info)) || info.State!=MEM_COMMIT
+            || (info.Protect&(PAGE_GUARD|PAGE_NOACCESS))) return FALSE;
+        uintptr_t start=(uintptr_t)info.BaseAddress, end=start+info.RegionSize;
+        if (address<start || address>=end) return FALSE;
+        uintptr_t available=end-address;
+        if (!available) return FALSE;
+        if (available>=remaining) return TRUE;
+        address=end;
+        remaining-=available;
+    }
+    return TRUE;
 }
+
+/* Set while track retention is active; the D3D9 state hook below then forces
+ * two-sided rendering so ramp backs, wall backs and the road underside stay
+ * visible in free look and photo mode. */
+static BOOL reriff_two_sided;
+
+#include "postfx.h"
 
 static void show_item(void *item,BYTE visible) {
     if(readable(item,404))((EnableFn)(*(void ***)item)[3])(item,visible);
@@ -297,6 +345,7 @@ static void __thiscall hook_colour(void *menu,int id,const float *colour) {
 static void render(void *menu);
 static void __thiscall hook_tick(void *menu) {
     save_prompt_tick(menu);
+    postfx_frame();
     if(restarting&&GetTickCount()-restart_started>15000){
         WCHAR name[96];restart_event_name(name,96,GetCurrentProcessId(),FALSE);
         HANDLE request=OpenEventW(EVENT_MODIFY_STATE,FALSE,name);
@@ -607,8 +656,12 @@ static void cjk_direct_refresh(void);
 static BOOL picker_search_before(void *menu);
 static void picker_search_after(void *menu);
 static void picker_search_forget(void *menu);
+static void picker_random_tick(void *menu);
+static void picker_random_forget(void *menu);
+static volatile LONG picker_random_request;
 #include "ui_scale.h"
 #include "picker_search.h"
+#include "picker_random.h"
 #include "ui_scale_slider.h"
 #include "graphics_aa_menu.h"
 #include "car_fallback.h"
@@ -734,6 +787,8 @@ static BOOL cjk_component_enabled(void){return cjk_pack_enabled()||latin_pack_en
 #include "progression_economy.h"
 #include "progression_rank.h"
 #include "progression_ghost.h"
+#include "race_camera.h"
+#include "race_culling.h"
 #include "lastfm_scrobbler.h"
 #include "progression_rewards.h"
 #include "customs_unlocks.h"
@@ -741,6 +796,7 @@ static BOOL cjk_component_enabled(void){return cjk_pack_enabled()||latin_pack_en
 #include "cjk_fonts.h"
 #include "cjk_direct_visuals.h"
 #include "unicode_trace.h"
+#include "string_alias.h"
 /* Steam can retain the original WNDPROC and deliver overlay text directly,
  * bypassing a later SetWindowLongPtr subclass. Keep both routes equivalent. */
 static WNDPROC text_entry_native_previous;
@@ -794,6 +850,7 @@ __declspec(dllexport) BOOL __cdecl ReRiffStartEngineMenu(void) {
     wcscpy(log_path,config_path); wcscat(log_path,L"logs\\ReRiff-game.log");
     wcscat(config_path,L"server.ini");
     if(rr_log_ini(config_path,L"engine_menu")){WCHAR logs[MAX_PATH];wcscpy(logs,log_path);WCHAR *end=wcsrchr(logs,L'\\');if(end){*end=0;CreateDirectoryW(logs,NULL);}}
+    if(!fatal_handler_installed){AddVectoredExceptionHandler(1,reriff_fatal_exception);fatal_handler_installed=TRUE;}
     BYTE *base=(BYTE *)GetModuleHandleW(NULL);
     if(!supported_file(path)){log_line("Refused: unsupported Game.exe file hash or size.");return FALSE;}
     if(!validate_image(base)){
@@ -805,7 +862,10 @@ __declspec(dllexport) BOOL __cdecl ReRiffStartEngineMenu(void) {
         (const WCHAR *)(uintptr_t)&ReRiffStartEngineMenu,&pinned)) return FALSE;
     if(!install_mods_vfs(base,path))log_line("Mods VFS hook refused: native archive loader differs.");
     if(!install_recent_tracks(base))log_line("Recent Tracks extension refused: original CIL differs.");
-    if(!install_scrobbler(base))log_line("Scrobbling playback hook refused: original race differs.");
+    if(!install_race_camera(base))log_line("Race free-look camera hook refused: client configuration or frame setup failed.");
+    if(!install_race_culling(base))log_line("Track culling disable refused: unsupported image or manager fields.");
+    postfx_install(base);
+    if(!install_scrobbler(base))log_line("Race tick hook refused: original race vtable differs.");
     if(!install_friend_utf8(base))log_line("Friend UTF-8 correction refused: original CIL bytes differ.");
     if(!install_lastfm_utf8(base))log_line("Last.fm UTF-8 correction refused: original CIL bytes differ.");
     if(!install_progression_economy(base))log_line("Economy trace wrappers refused: original CIL differs.");
@@ -849,6 +909,7 @@ __declspec(dllexport) BOOL __cdecl ReRiffStartEngineMenu(void) {
     if(!install_text_entry_native(base))log_line("Original text-input entry hook refused: prologue differs.");
     if(!install_ui_scale(base))log_line("Native UI-scale extension could not be installed.");
     install_unicode_trace(base);
+    if(!install_string_alias(base))log_line("Custom car name aliases unavailable: string manager entry differs.");
     if(borderless_active)aa_attach();
     InterlockedExchange(&installed,2); log_line("Engine menu hooks installed."); return TRUE;
 }

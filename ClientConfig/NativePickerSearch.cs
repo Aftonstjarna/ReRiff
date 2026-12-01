@@ -36,6 +36,15 @@ namespace ReRiff {
         }
         private static Session current;
         private static LibrarySearchSnapshot library;
+        private static readonly Random random=new Random();
+        private static string lastRandomPath;
+        /* Strawberry-style shuffle bag: a permutation of the current folder is
+         * consumed without replacement, and refilled only after every other
+         * track has played. The current track is excluded from the new bag. */
+        private static readonly List<string> shuffleBag=new List<string>();
+        private static int shuffleBagPosition;
+        private static string shuffleBagPrefix;
+        private static ulong shuffleBagSignature;
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
         private static extern uint GetLongPathNameW(string path,StringBuilder output,uint capacity);
         private static string LongPath(string path) {
@@ -205,7 +214,10 @@ namespace ReRiff {
         }
         private static int Select(Session session,int row) {
             if(session.Shown==null||row<0||row>=session.Shown.Length)return 0;
-            string path=session.Shown[row].Filename.Substring(4);if(!File.Exists(path))return -2;
+            return SelectSong(session,session.Shown[row]);
+        }
+        private static int SelectSong(Session session,LibrarySearchSong song) {
+            string path=song.Filename.Substring(4);if(!File.Exists(path))return -2;
             IntPtr wide=Storage(24),narrow=Storage(24),chosen=Storage(24),text=Marshal.StringToHGlobalUni(path);
             bool converted=false,constructed=false;
             try {
@@ -217,8 +229,50 @@ namespace ReRiff {
                 byte[] filename=new byte[length+5];filename[0]=(byte)'h';filename[1]=(byte)'s';filename[2]=(byte)'t';filename[3]=(byte)':';Marshal.Copy(data,filename,4,length);
                 IntPtr bytes=Marshal.AllocHGlobal(filename.Length);try{Marshal.Copy(filename,0,bytes,filename.Length);narrowCtor(chosen,bytes);constructed=true;}finally{Marshal.FreeHGlobal(bytes);}
                 RememberFolder(session.Menu,path);
-                selected(session.Menu,chosen);return 1;
+                selected(session.Menu,chosen);
+                lock(gate){
+                    lastRandomPath=song.Filename;
+                    for(int i=0;i<shuffleBag.Count;i++)if(string.Equals(shuffleBag[i],song.Filename,StringComparison.OrdinalIgnoreCase)){
+                        shuffleBag.RemoveAt(i);if(i<shuffleBagPosition)shuffleBagPosition--;break;
+                    }
+                }
+                return 1;
             }finally{if(constructed)narrowDtor(chosen);if(converted)narrowDtor(narrow);Marshal.FreeHGlobal(wide);Marshal.FreeHGlobal(narrow);Marshal.FreeHGlobal(chosen);Marshal.FreeHGlobal(text);}
+        }
+        private static int Roll(Session session,string folder) {
+            LibrarySearchSong[] songs;
+            lock(gate){if(session.Failed)return -2;songs=session.Songs;}
+            if(songs==null)return -1;
+            string prefix=(folder??"").TrimEnd('\\');
+            if(prefix.Length>0)prefix+='\\';
+            var matches=new List<LibrarySearchSong>();
+            foreach(var song in songs) {
+                if(song==null||song.Filename==null||!song.Filename.StartsWith("hst:",StringComparison.Ordinal))continue;
+                string path=song.Filename.Substring(4);
+                if(prefix.Length>0&&!path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+                matches.Add(song);
+            }
+            if(matches.Count==0)return 0;
+            var paths=new List<string>(matches.Count);
+            foreach(var song in matches)paths.Add(song.Filename);
+            ulong signature=PickerShuffle.Signature(paths);
+            string chosenPath;
+            lock(gate){
+                if(shuffleBag.Count==0||shuffleBagPosition>=shuffleBag.Count
+                    ||!string.Equals(shuffleBagPrefix,prefix,StringComparison.OrdinalIgnoreCase)
+                    ||shuffleBagSignature!=signature){
+                    PickerShuffle.Refill(shuffleBag,paths,random,lastRandomPath);
+                    shuffleBagPosition=0;shuffleBagPrefix=prefix;shuffleBagSignature=signature;
+                }
+                if(shuffleBag.Count==0)return 0;
+                chosenPath=shuffleBag[shuffleBagPosition++];
+            }
+            LibrarySearchSong chosen=null;
+            for(int i=0;i<matches.Count;i++)if(string.Equals(matches[i].Filename,chosenPath,StringComparison.OrdinalIgnoreCase)){chosen=matches[i];break;}
+            if(chosen==null)chosen=matches[0];
+            int result=SelectSong(session,chosen);
+            if(result==1)NativeReelBridge.Log("Picker random roll: candidates="+matches.Count+" path="+chosen.Filename.Substring(4));
+            return result;
         }
         private static int Dispatch(int operation,IntPtr menu,IntPtr text,int argument) {
             try {
@@ -226,6 +280,7 @@ namespace ReRiff {
                 Session session;lock(gate)session=current;if(session==null||session.Menu!=menu)return -2;
                 if(operation==3){Close(argument!=0);return 1;}
                 if(operation==4)return Select(session,argument);
+                if(operation==6)return Roll(session,Marshal.PtrToStringUni(text)??"");
                 if(operation==1) {
                     string query=Marshal.PtrToStringUni(text)??"";
                     lock(gate){session.Query=query;session.Revision++;}
@@ -241,6 +296,34 @@ namespace ReRiff {
                 if(matches!=null)Apply(session,matches,songs);
                 return session.Partial?-(session.Total+10):session.Total;
             }catch(Exception error){lock(gate){if(current!=null&&current.Menu==menu)current.Failed=true;}NativeReelBridge.Log("Picker search operation failed: "+error.GetType().Name);return -2;}
+        }
+    }
+    // Strawberry's shuffle-all semantics: shuffle the whole candidate list,
+    // put the current track first, then play the rest without replacement.
+    // Here the current track is removed from the bag for the upcoming cycle.
+    internal static class PickerShuffle {
+        internal static ulong Signature(IList<string> paths) {
+            ulong hash=1469598103934665603UL;
+            unchecked {
+                for(int i=0;i<paths.Count;i++) {
+                    string path=paths[i];
+                    for(int c=0;c<path.Length;c++){hash^=path[c];hash*=1099511628211UL;}
+                    hash^=0x9e3779b97f4a7c15UL;hash*=1099511628211UL;
+                }
+                hash^=(ulong)paths.Count*0x9e3779b97f4a7c15UL;
+            }
+            return hash;
+        }
+        internal static void Refill(List<string> bag,IList<string> paths,Random random,string last) {
+            bag.Clear();
+            for(int i=0;i<paths.Count;i++)bag.Add(paths[i]);
+            for(int i=bag.Count-1;i>0;i--) {
+                int j=random.Next(i+1);
+                string value=bag[i];bag[i]=bag[j];bag[j]=value;
+            }
+            if(bag.Count>1&&!string.IsNullOrEmpty(last)) {
+                for(int i=0;i<bag.Count;i++)if(string.Equals(bag[i],last,StringComparison.OrdinalIgnoreCase)){bag.RemoveAt(i);break;}
+            }
         }
     }
 }

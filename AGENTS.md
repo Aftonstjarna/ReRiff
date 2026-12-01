@@ -3,6 +3,13 @@
 ReRiff extends Riff Racer with a Windows launcher, an injected native client, a
 managed client helper, a compatible server and release packaging.
 
+## Project memory
+
+Read [`STATUS-handoff.md`](STATUS-handoff.md) at the start of a session. Update it
+when the objective, a decision, the QA state or the next move changes. Record
+each completed change in [`MODLOG.md`](MODLOG.md) with the tests that ran and the
+QA level reached. `RELEASE-NOTES.md` is the user-facing record, not the work log.
+
 ## Read only what the task needs
 
 Load the guides covering the files you change, plus any nested `AGENTS.md` in
@@ -10,6 +17,8 @@ those directories. Do not load every guide by default.
 
 - [`docs/agents/README.md`](docs/agents/README.md) — wiki routing, joint-project
   rules, validation matrix and worktree/artifact policy.
+- [`docs/agents/compatibility.md`](docs/agents/compatibility.md) — feature
+  compatibility and QA-level matrix. Update the affected row.
 - [`ExperimentalMenu/AGENTS.md`](ExperimentalMenu/AGENTS.md) — injected client,
   camera/culling, in-game UI and native game patches.
 - [`ClientConfig/AGENTS.md`](ClientConfig/AGENTS.md) — managed helper, saves,
@@ -35,6 +44,15 @@ Research notes live in the wiki [Research notes](https://github.com/Aftonstjarna
 publish them with `scripts/publish-research.sh`. Before creating a Markdown file,
 read the routing table in `docs/agents/README.md`.
 
+## Game identity
+
+Riff Racer 1.2.8, Steam app `351990`. The supported `Game.exe` SHA-256 is
+`2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`. RVAs, IL
+sites, string tokens and offsets are build-specific: record the game hash before
+applying, replacing or debugging a patch. The installed client runs under Proton;
+native regressions run under Wine. The current local mod set is in
+[`STATUS-handoff.md`](STATUS-handoff.md).
+
 ## Working rules
 
 - Prefer the game's existing native solution. Inspect original functions,
@@ -47,6 +65,9 @@ read the routing table in `docs/agents/README.md`.
 - Preserve user changes and unrelated files. Keep experiments, backups, logs,
   downloaded tools and build output outside the tracked tree. Check free space
   before large builds or captures.
+- Treat the game's `mods` directory and mod packages as read-only inputs. Never
+  edit, rename or delete a mod file to make ReRiff accept it; fix the composer
+  or send the required export change to the RiffRacer-Customs project.
 - Use the repository's pinned toolchain and scripts. Do not modify global
   installs.
 - Update affected callers when an interface changes. Preserve `client.ini`, wire
@@ -54,6 +75,9 @@ read the routing table in `docs/agents/README.md`.
   `packaging/vanilla-reference.json` contracts unless the task coordinates the
   change.
 - Comments explain constraints or non-obvious decisions, not task history.
+- Name UI elements by their function. Labels, buttons and menu entries use the
+  action or setting name, not a sentence explaining it. Tooltips state the
+  setting's scope and effect; rationale and history belong in the wiki.
 - Documentation stays concise and factual. Update the existing relevant section
   instead of adding a new feature page. New documents need a durable purpose
   beyond recording the current task; link to authoritative code and
