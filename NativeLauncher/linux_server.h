@@ -31,9 +31,15 @@ static BOOL linux_server_action(const WCHAR *action){
         MultiByteToWideChar(CP_UTF8,0,expected,-1,hash_w,65);
     }
     GetSystemDirectoryW(system,CAP);
-    if(*asset)_snwprintf(command,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" server-control %ls --root \"%ls\" --result \"%ls\" --asset \"%ls\" --sha256 %ls",system,host_bridge,action,host_root,host_result,host_asset,hash_w);
-    else _snwprintf(command,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" server-control %ls --root \"%ls\" --result \"%ls\"",system,host_bridge,action,host_root,host_result);
-    command[CAP-1]=0;PROCESS_INFORMATION process;
+    WCHAR start[CAP];_snwprintf(start,CAP,L"%ls\\start.exe",system);start[CAP-1]=0;
+    if(*asset){
+        const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host_bridge,L"server-control",action,L"--root",host_root,L"--result",host_result,L"--asset",host_asset,L"--sha256",hash_w};
+        if(!rr_cmd_build(command,CAP,tokens,15)){wcscpy(message,L"The bundled Linux helper command is too long.");return FALSE;}
+    }else{
+        const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host_bridge,L"server-control",action,L"--root",host_root,L"--result",host_result};
+        if(!rr_cmd_build(command,CAP,tokens,11)){wcscpy(message,L"The bundled Linux helper command is too long.");return FALSE;}
+    }
+    PROCESS_INFORMATION process;
     if(!spawn(command,TRUE,&process)){wcscpy(message,L"Could not start the bundled Linux helper.");return FALSE;}
     CloseHandle(process.hThread);CloseHandle(process.hProcess);
     ULONGLONG deadline=GetTickCount64()+90000;

@@ -8,6 +8,7 @@
 #include <wchar.h>
 #include <stdlib.h>
 #define CAP 32768
+#include "command_line.h"
 #include "update_progress.h"
 #include "update_notice.h"
 #include "error_dialog.h"
@@ -59,8 +60,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR arguments,int s
     }
     if(ok&&automatic)record_update_notice(game);
     if(automatic){progress_report(PROGRESS_RESUME,100);progress_pump();wcscpy(command,resume);}
-    else _snwprintf(command,CAP,L"\"%ls\\ReRiff-Launcher.exe\" --show-launcher",game);
-    command[CAP-1]=0;
+    else {
+        WCHAR launcher[CAP];_snwprintf(launcher,CAP,L"%ls\\ReRiff-Launcher.exe",game);launcher[CAP-1]=0;
+        const WCHAR *tokens[]={launcher,L"--show-launcher"};
+        if(!rr_cmd_build(command,CAP,tokens,2))return 4;
+    }
     start.wShowWindow=SW_SHOWNORMAL;
     if(CreateProcessW(NULL,command,NULL,NULL,FALSE,0,NULL,game,&start,&process)){
         CloseHandle(process.hThread);CloseHandle(process.hProcess);

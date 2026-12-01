@@ -14,6 +14,7 @@
 #include <string.h>
 
 #define CAP 32768
+#include "command_line.h"
 #ifndef RERIFF_VERSION
 #define RERIFF_VERSION "0.1.0"
 #endif
@@ -112,27 +113,11 @@ static BOOL is_wine(void) {
 
 #include "python_runtime.h"
 
-static BOOL append_command_character(WCHAR *out,size_t *used,WCHAR value) {
-    if(*used>=CAP-1)return FALSE;
-    out[(*used)++]=value;out[*used]=0;return TRUE;
-}
-
 /* Windows command-line quoting: backslashes before quotes (including the
  * closing quote) must be doubled so the game's argv retains the input. */
 static BOOL append_game_argument(const WCHAR *argument) {
     size_t used=wcslen(game_arguments);
-    if(used&&!append_command_character(game_arguments,&used,L' '))return FALSE;
-    if(!append_command_character(game_arguments,&used,L'"'))return FALSE;
-    const WCHAR *cursor=argument;
-    for(;;){
-        size_t slashes=0;while(*cursor==L'\\'){slashes++;cursor++;}
-        size_t copies=(*cursor==L'"'||!*cursor)?slashes*2:slashes;
-        for(size_t i=0;i<copies;i++)if(!append_command_character(game_arguments,&used,L'\\'))return FALSE;
-        if(!*cursor)break;
-        if(*cursor==L'"'&&!append_command_character(game_arguments,&used,L'\\'))return FALSE;
-        if(!append_command_character(game_arguments,&used,*cursor++))return FALSE;
-    }
-    return append_command_character(game_arguments,&used,L'"');
+    return rr_cmd_append_arg(game_arguments,CAP,&used,argument);
 }
 
 static BOOL is_forwarded_game(const WCHAR *argument) {
@@ -187,9 +172,9 @@ static BOOL should_skip_launcher(BOOL requested) {
 
 static BOOL game_command(WCHAR *command) {
     WCHAR game[CAP];path(game,L"Game.exe");
-    int length=_snwprintf(command,CAP,L"\"%ls\"%ls%ls",game,*game_arguments?L" ":L"",game_arguments);
-    command[CAP-1]=0;
-    return length>=0&&length<CAP;
+    size_t used=0;command[0]=0;
+    if(!rr_cmd_append_arg(command,CAP,&used,game))return FALSE;
+    return rr_cmd_append_tail(command,CAP,&used,game_arguments);
 }
 
 /* Used only when Game.exe was started without a supervising launcher. The
@@ -233,7 +218,7 @@ static BOOL stop_server(void) {
         typedef char * (__cdecl *unix_fn)(LPCWSTR);
         union {FARPROC address;unix_fn function;} conversion;
         conversion.address=GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"wine_get_unix_file_name");
-        WCHAR script[CAP],host[CAP],system[CAP],command[CAP],temporary[CAP],result[CAP],host_result[CAP];
+        WCHAR script[CAP],host[CAP],system[CAP],command[CAP],temporary[CAP],result[CAP],host_result[CAP],start[CAP];
         path(script,L"localserver\\stop-server-host.sh");
         if(!conversion.address||GetFileAttributesW(script)==INVALID_FILE_ATTRIBUTES){wcscpy(message,L"The local stop-server helper is missing.");return FALSE;}
         if(!GetTempPathW(CAP,temporary)||!GetTempFileNameW(temporary,L"rrs",0,result))return FALSE;
@@ -243,7 +228,9 @@ static BOOL stop_server(void) {
         value=conversion.function(result);if(!value)return FALSE;
         MultiByteToWideChar(CP_UTF8,0,value,-1,host_result,CAP);HeapFree(GetProcessHeap(),0,value);
         GetSystemDirectoryW(system,CAP);
-        _snwprintf(command,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" --result \"%ls\"",system,host,host_result);command[CAP-1]=0;
+        _snwprintf(start,CAP,L"%ls\\start.exe",system);start[CAP-1]=0;
+        const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host,L"--result",host_result};
+        if(!rr_cmd_build(command,CAP,tokens,7)){wcscpy(message,L"The local stop helper command is too long.");return FALSE;}
         PROCESS_INFORMATION process;if(!spawn(command,TRUE,&process)){wcscpy(message,L"Could not invoke the local stop helper.");return FALSE;}
         CloseHandle(process.hThread);CloseHandle(process.hProcess);
         ULONGLONG deadline=GetTickCount64()+15000;

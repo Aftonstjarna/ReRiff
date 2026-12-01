@@ -81,40 +81,53 @@ static BOOL update_host_path(const WCHAR *source,WCHAR *out) {
 static BOOL update_command(WCHAR *out,const WCHAR *work,const WCHAR *archive,const WCHAR *hash,BOOL prepare) {
     WCHAR tool[CAP],python[CAP],host_work[CAP],host_game[CAP],host_archive[CAP],system[CAP];
     _snwprintf(tool,CAP,L"%ls\\apply-client-update.py",work);tool[CAP-1]=0;
+    size_t used=0;out[0]=0;
     if(is_wine()){
-        WCHAR host_tool[CAP],runtime[CAP],host_runtime[CAP];
+        WCHAR host_tool[CAP],runtime[CAP],host_runtime[CAP],start[CAP];
         if(prepare)path(runtime,L"localserver\\linux-runtime.sh");
         else _snwprintf(runtime,CAP,L"%ls\\linux-runtime.sh",work);
         runtime[CAP-1]=0;
         if(!update_host_path(runtime,host_runtime))return FALSE;
         if(!update_host_path(tool,host_tool)||!update_host_path(work,host_work)||!update_host_path(folder,host_game)
-           ||!update_host_path(archive,host_archive))return FALSE;
+           ||(prepare&&!update_host_path(archive,host_archive)))return FALSE;
         GetSystemDirectoryW(system,CAP);
-        if(prepare)_snwprintf(out,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" update --work \"%ls\" --prepare --archive \"%ls\" --sha256 %ls --game-dir \"%ls\" --platform linux",system,host_runtime,host_work,host_archive,hash,host_game);
-        else _snwprintf(out,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" update --work \"%ls\"",system,host_runtime,host_work);
+        _snwprintf(start,CAP,L"%ls\\start.exe",system);start[CAP-1]=0;
+        const WCHAR *base[]={start,L"/wait",L"/unix",L"/bin/sh",host_runtime,L"update",L"--work",host_work};
+        if(!rr_cmd_append_args(out,CAP,&used,base,8))return FALSE;
+        if(prepare){
+            const WCHAR *extra[]={L"--prepare",L"--archive",host_archive,L"--sha256",hash,L"--game-dir",host_game,L"--platform",L"linux"};
+            if(!rr_cmd_append_args(out,CAP,&used,extra,9))return FALSE;
+        }
     }else{
         if(prepare)path(python,L"localserver\\windows-python\\python.exe");
         else {_snwprintf(python,CAP,L"%ls\\runtime\\python.exe",work);python[CAP-1]=0;}
         if(GetFileAttributesW(python)==INVALID_FILE_ATTRIBUTES)return FALSE;
-        if(prepare)_snwprintf(out,CAP,L"\"%ls\" -X utf8 \"%ls\" --work \"%ls\" --prepare --archive \"%ls\" --sha256 %ls --game-dir \"%ls\" --platform windows",python,tool,work,archive,hash,folder);
-        else _snwprintf(out,CAP,L"\"%ls\" -X utf8 \"%ls\" --work \"%ls\"",python,tool,work);
+        const WCHAR *base[]={python,L"-X",L"utf8",tool,L"--work",work};
+        if(!rr_cmd_append_args(out,CAP,&used,base,6))return FALSE;
+        if(prepare){
+            const WCHAR *extra[]={L"--prepare",L"--archive",archive,L"--sha256",hash,L"--game-dir",folder,L"--platform",L"windows"};
+            if(!rr_cmd_append_args(out,CAP,&used,extra,9))return FALSE;
+        }
     }
     if(prepare){
-        size_t length=wcslen(out);
-        _snwprintf(out+length,CAP-length,L" --channel %ls",requested_experimental?L"experimental":L"stable");
+        const WCHAR *channel[]={L"--channel",requested_experimental?L"experimental":L"stable"};
+        if(!rr_cmd_append_args(out,CAP,&used,channel,2))return FALSE;
     }
-    out[CAP-1]=0;return TRUE;
+    return TRUE;
 }
 
 #include "release_channel.h"
 #define UPDATE_JSON_LIMIT (2*1024*1024)
 static BOOL save_auto_resume(const WCHAR *work) {
-    WCHAR resume[CAP],name[CAP];
-    int length=_snwprintf(resume,CAP,L"\"%ls\\ReRiff-Launcher.exe\" --skip-launcher --no-auto-update -- \"%ls\\Game.exe\"%ls%ls",folder,folder,*game_arguments?L" ":L"",game_arguments);
-    if(length<0||length>=CAP)return FALSE;
+    WCHAR resume[CAP],name[CAP],launcher[CAP],game[CAP];
+    _snwprintf(launcher,CAP,L"%ls\\ReRiff-Launcher.exe",folder);launcher[CAP-1]=0;
+    _snwprintf(game,CAP,L"%ls\\Game.exe",folder);game[CAP-1]=0;
+    size_t used=0;resume[0]=0;
+    const WCHAR *args[]={launcher,L"--skip-launcher",L"--no-auto-update",L"--",game};
+    if(!rr_cmd_append_args(resume,CAP,&used,args,5)||!rr_cmd_append_tail(resume,CAP,&used,game_arguments))return FALSE;
     _snwprintf(name,CAP,L"%ls\\resume-command.txt",work);name[CAP-1]=0;
     HANDLE output=CreateFileW(name,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);DWORD written=0;
-    DWORD bytes=(DWORD)(length*sizeof(WCHAR));
+    DWORD bytes=(DWORD)(used*sizeof(WCHAR));
     BOOL ok=output!=INVALID_HANDLE_VALUE&&WriteFile(output,resume,bytes,&written,NULL)&&written==bytes;
     if(output!=INVALID_HANDLE_VALUE)CloseHandle(output);return ok;
 }
@@ -246,7 +259,9 @@ static BOOL check_updates(void) {
     path(source,L"ReRiff-Updater.exe");_snwprintf(name,CAP,L"%ls\\ReRiff-Updater.exe",work);name[CAP-1]=0;
     if(!CopyFileW(source,name,TRUE))goto done;
     if(automatic_update&&!save_auto_resume(work))goto done;
-    _snwprintf(command,CAP,L"\"%ls\" %lu \"%ls\" \"%ls\"",name,(unsigned long)GetCurrentProcessId(),work,folder);command[CAP-1]=0;
+    WCHAR pid_w[32];_snwprintf(pid_w,32,L"%lu",(unsigned long)GetCurrentProcessId());pid_w[31]=0;
+    const WCHAR *handoff[]={name,pid_w,work,folder};
+    if(!rr_cmd_build(command,CAP,handoff,4))goto done;
     if(automatic_update){if(!progress_commit())goto done;progress_report(PROGRESS_INSTALL,-1);}
     if(!spawn(command,TRUE,&process))goto done;
     CloseHandle(process.hThread);CloseHandle(process.hProcess);

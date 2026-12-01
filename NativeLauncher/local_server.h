@@ -38,9 +38,14 @@ static BOOL windows_server_action(const WCHAR *action){
         if(!ok){python_remove_stage(work);wcscpy(message,L"Could not download a verified Windows local-server package for this client release. See logs/ReRiff-launcher.log.");return FALSE;}
         MultiByteToWideChar(CP_UTF8,0,expected,-1,hash_w,65);
     }
-    if(*asset)_snwprintf(command,CAP,L"\"%ls\" -I \"%ls\" %ls --root \"%ls\" --result \"%ls\" --asset \"%ls\" --sha256 %ls",python,script,action,root,result,asset,hash_w);
-    else _snwprintf(command,CAP,L"\"%ls\" -I \"%ls\" %ls --root \"%ls\" --result \"%ls\"",python,script,action,root,result);
-    command[CAP-1]=0;PROCESS_INFORMATION process;
+    if(*asset){
+        const WCHAR *tokens[]={python,L"-I",script,action,L"--root",root,L"--result",result,L"--asset",asset,L"--sha256",hash_w};
+        if(!rr_cmd_build(command,CAP,tokens,12)){wcscpy(message,L"The Windows local-server command is too long.");return FALSE;}
+    }else{
+        const WCHAR *tokens[]={python,L"-I",script,action,L"--root",root,L"--result",result};
+        if(!rr_cmd_build(command,CAP,tokens,8)){wcscpy(message,L"The Windows local-server command is too long.");return FALSE;}
+    }
+    PROCESS_INFORMATION process;
     if(!spawn(command,TRUE,&process)){if(*work)python_remove_stage(work);wcscpy(message,L"Could not start the Windows local-server helper.");return FALSE;}
     CloseHandle(process.hThread);CloseHandle(process.hProcess);
     ULONGLONG deadline=GetTickCount64()+90000;

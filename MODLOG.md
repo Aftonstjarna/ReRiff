@@ -1,3 +1,25 @@
+## 2026-11-30 - Share Windows argv quoting and bound every launcher command line
+
+- Add `NativeLauncher/command_line.h` with bounded, `CommandLineToArgvW`-
+  compatible helpers: `rr_cmd_append_char`, `rr_cmd_append_arg`,
+  `rr_cmd_append_args`, `rr_cmd_append_tail` and `rr_cmd_build`. Every argument
+  is quoted and backslashes are doubled before embedded/closing quotes; a
+  truncation returns `FALSE` instead of dropping the closing quote.
+- Route all command-line builders through it with length checks: launcher
+  (`append_game_argument`, `game_command`, `stop_server`), installer (setup
+  `--game-dir` and the Python patcher invocation — a trailing backslash in the
+  game path no longer breaks the quotes), auto-update (`update_command`, updater
+  handoff, `save_auto_resume`), updater relaunch, local server, languages,
+  uninstall and Linux server helpers. `python_ps_literal` is unchanged.
+- Extend `test_steam_arguments` to round-trip trailing backslashes, spaces,
+  embedded quotes, empty arguments, Unicode and buffer-too-small refusal through
+  `CommandLineToArgvW`.
+- Tests: `test_steam_arguments`, `test_auto_preferences`, `test_stop_server` and
+  `test_linux_server` pass under Wine. `test_lastfm` fails on the unchanged
+  Last.fm path under Wine (`advapi32.SystemFunction036` unimplemented), matching
+  the pre-change behavior.
+- QA level: 2.
+
 ## 2026-11-30 - Test building occluders against exact 3D model bounds
 
 - Query `elGraphicsDevice::getModelExtents` (vtable +64, RVA `0x80d408`) — the

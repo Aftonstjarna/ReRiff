@@ -88,7 +88,7 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Windows package safety | 1 | Streaming extraction cap, explicit self-test errors and process-record handling; 5 tests pass | Remaining launcher quoting/TOCTOU/UI work pending |
+| Windows package safety | 2 | Streaming extraction cap, explicit self-test errors and process-record handling; shared `command_line.h` argv quoting with truncation checks across every launcher command line (4 Wine tests pass) | Launcher UI-thread safety and TOCTOU work pending |
 | Launcher stack safety | 2 | Launcher/setup/updater build with 8 MiB stack; bounded heap stage removal; `test_python_runtime` passes under Wine | Redirect validation and temp randomization pending |
 | Launcher download security | 2 | Non-HTTPS URLs rejected; `INTERNET_FLAG_SECURE` set; update download and Python download tests pass | Live update not run |
 | Server security | 1 | 21 unit tests pass for path traversal, file headers, local status, admin gating, credential redaction/logout and request bounds | Container smoke and the remaining native/CI packages pending |
