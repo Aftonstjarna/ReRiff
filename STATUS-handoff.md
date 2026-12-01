@@ -91,6 +91,7 @@ the interval policy as the default rather than a custom example.
 | Windows package safety | 2 | Streaming extraction cap, explicit self-test errors and process-record handling; shared `command_line.h` argv quoting with truncation checks; worker-thread UI updates moved to the UI thread (`post_status`, `launcher_prompt`, setup consent snapshot); `staging_temp.h` closes the temp-dir/temp-file TOCTOU races (`rr_staging_root`, `rr_create_unique_dir`, reparse-point rejection) and `updater.c` re-verifies the handoff files — 8 Wine tests pass | None |
 | Launcher stack safety | 2 | Launcher/setup/updater build with 8 MiB stack; bounded heap stage removal; unique random staging directories via `rr_create_unique_dir`; `test_python_runtime` passes under Wine | None |
 | Launcher download security | 2 | HTTPS-only with `https_url.h` host allowlists for GitHub and python.org; `INTERNET_FLAG_NO_AUTO_REDIRECT` plus bounded re-validated redirect handling; update download and Python download tests pass | Live update not run |
+| Launcher update dialog | 2 | Popout check/install window (`update_dialog.h`) with a two-phase `auto_update.h` split, channel/auto-update sync and `PostMessageW`-only worker updates; startup auto-update gated to unattended skipped launches via `should_auto_check_on_startup`; 15 native tests plus `test_controls` pass under Wine | Live install and visual smoke not run |
 | Server security | 1 | 21 unit tests pass for path traversal, file headers, local status, admin gating, credential redaction/logout and request bounds | Container smoke and the remaining native/CI packages pending |
 | Native and managed builds | 2 | Native client `4399a18...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |
@@ -174,6 +175,8 @@ visual or gameplay bug.
 - `ClientConfig/NativePickerSearch.cs`: shuffle bag.
 - `NativeLauncher/xinput_proxy.c`: LB/RB mapping and controller remap.
 - `NativeLauncher/controls.h`: Previous/Next tab rows.
+- `NativeLauncher/auto_update.h`: two-phase update check/install.
+- `NativeLauncher/update_dialog.h`: popout update window.
 - `ClientConfig/Tests/CarComposerSmoke.cs`: paint-token regression.
 - `ExperimentalMenu/test_prop_retention.c`: retention and occluder helpers.
 - `RELEASE-NOTES.md`: beta.8 notes and post-beta.8 fixes.

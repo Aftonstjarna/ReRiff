@@ -20,6 +20,23 @@ int main(void){
     LPWSTR trial[]={L"ReRiff-Launcher.exe",L"--skip-launcher",L"--test-auto-update"};
     CHECK(parse_launcher_arguments(3,trial,&skip,&selftest)&&skip&&force_auto_reinstall&&!suppress_auto_update);
     CHECK(parse_launcher_arguments(7,args,&skip,&selftest)&&!force_auto_reinstall&&suppress_auto_update);
+    /* Startup auto-update gating: an unattended skipped launch with opt-in
+     * auto-update is the only case that may check; a shown launcher never does. */
+    force_show_launcher=FALSE;restart_parent_pid=0;suppress_auto_update=FALSE;force_auto_reinstall=FALSE;
+    WritePrivateProfileStringW(L"launcher",L"skip_launcher",L"false",ini);
+    WritePrivateProfileStringW(L"launcher",L"auto_update_on_skip",L"true",ini);
+    CHECK(!should_auto_check_on_startup(FALSE));
+    LPWSTR show[]={L"ReRiff-Launcher.exe",L"--show-launcher"};
+    CHECK(parse_launcher_arguments(2,show,&skip,&selftest)&&!should_auto_check_on_startup(skip));
+    force_show_launcher=FALSE;restart_parent_pid=0;suppress_auto_update=FALSE;force_auto_reinstall=FALSE;
+    WritePrivateProfileStringW(L"launcher",L"skip_launcher",L"true",ini);
+    WritePrivateProfileStringW(L"launcher",L"auto_update_on_skip",L"true",ini);
+    CHECK(should_auto_check_on_startup(TRUE));
+    WritePrivateProfileStringW(L"launcher",L"auto_update_on_skip",L"false",ini);
+    CHECK(!should_auto_check_on_startup(TRUE));
+    WritePrivateProfileStringW(L"launcher",L"auto_update_on_skip",L"true",ini);
+    suppress_auto_update=TRUE;CHECK(!should_auto_check_on_startup(TRUE));suppress_auto_update=FALSE;
+    restart_parent_pid=1234;CHECK(!should_auto_check_on_startup(TRUE));restart_parent_pid=0;
     DeleteFileW(work);RemoveDirectoryW(name);DeleteFileW(ini);
-    puts("PASS: shared skip preference, opt-in automatic updates, resume arguments, and loop suppression");return 0;
+    puts("PASS: shared skip preference, opt-in automatic updates, resume arguments, loop suppression and startup auto-update gating");return 0;
 }

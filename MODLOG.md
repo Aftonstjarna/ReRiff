@@ -1,3 +1,47 @@
+## 2026-11-30 - Add popout update window and gate startup auto-update
+
+- Split `NativeLauncher/auto_update.h` into a two-phase API while preserving
+  the combined `check_updates()` wrapper for the skipped-launcher unattended
+  worker and `test_update_download.c`. `check_available_update()` fetches the
+  GitHub release list, `release.json` and the optional `RELEASE-NOTES.md` asset
+  (bounded to 64 KiB, UTF-8→UTF-16 with `\r\n` normalization, silent fallback
+  when missing), checks `release_needs_install(...)` and fills an
+  `UpdateCandidate` without downloading the package. `install_available_update()`
+  downloads/verifies `SHA256SUMS` and the package, runs preflight, stops the
+  server, writes `apply-command.txt`, copies `ReRiff-Updater.exe` and hands off.
+- Add `NativeLauncher/update_dialog.h`: a modal/owned popout update window
+  matching Riff Racer Customs' panel (484×454 client, `WS_CAPTION|WS_SYSMENU`,
+  centered on the launcher, `COLOR_BTNFACE`, Segoe UI −16, 12 px padding, 8 px
+  spacing). It shows the installed version, a Stable/Beta channel selector
+  synced with the launcher's experimental checkbox, an "Auto-update when
+  skipped" checkbox synced with `[launcher] auto_update_on_skip`, a status
+  line, a marquee/determinate progress bar, a read-only release-notes box, and
+  `Check now` / `Install <version>` / `Close` actions. The dialog checks on
+  open without auto-installing; worker threads only ever update controls
+  through `PostMessageW` (the shared status/progress sinks are redirected to
+  the dialog while it is open).
+- Relabel the launcher `UPDATE` button (ID 110) to "Updates…" and open the
+  popout dialog instead of the old one-shot check; keep control IDs 101..119,
+  `experimental_checkbox` (ID 111) and `update_details.h` intact.
+- Add `should_auto_check_on_startup()` and use it in `wWinMain`, so an update
+  check runs only for an unattended skipped launch with opt-in auto-update —
+  opening the launcher GUI (even with `--show-launcher` or
+  `auto_update_on_skip=true`) never checks. Extend `test_auto_preferences.c`
+  with all six gating combinations and add `test_update_dialog.c` covering
+  dialog creation, channel/auto-update sync, button state transitions, the
+  release-notes box and Close cancellation.
+- Add `test_auto_preferences.c`, `test_steam_arguments.c` and
+  `test_update_dialog.c` to the native regression list in
+  `.github/workflows/launcher-checks.yml`.
+- Tests: `test_release_channel`, `test_channel`, `test_languages`,
+  `test_logging`, `test_menu_persistence`, `test_update_progress`,
+  `test_performance_cache`, `test_log_timestamps`, `test_song_cache`,
+  `test_auto_preferences`, `test_steam_arguments`, `test_update_details`,
+  `test_update_download_errors`, `test_python_runtime`, `test_update_dialog`
+  and `test_controls` (against the built launcher) pass under Wine; launcher,
+  setup and updater build with `-Wall -Wextra -Werror`. Live install not run.
+- QA level: 2.
+
 ## 2026-11-30 - Validate HTTPS redirects against a host allowlist
 
 - Add `NativeLauncher/https_url.h` with a shared HTTPS URL parser and host

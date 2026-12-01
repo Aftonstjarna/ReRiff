@@ -43,6 +43,7 @@ static DWORD restart_parent_pid;
 static HWND window, status, external, fallback, timeout_edit, popup, play_button, save_button;
 static HWND only_checkbox, stop_button, update_button, launcher_progress, status_separator, footer_separator;
 static BOOL busy = FALSE, playing = FALSE, checking_update = FALSE, exit_after_game = FALSE;
+static HWND update_status_sink;
 static DWORD ui_thread_id;
 static HWND experimental_checkbox;
 static HWND networking_checkbox, skip_checkbox, auto_update_checkbox, close_checkbox;
@@ -173,6 +174,14 @@ static BOOL should_skip_launcher(BOOL requested) {
     return !force_show_launcher&&(requested||!_wcsicmp(value,L"true")||!_wcsicmp(value,L"yes")||!wcscmp(value,L"1"));
 }
 
+/* A startup update check runs only for an unattended skipped launch that has
+ * opt-in automatic updates enabled. Opening the launcher GUI (skip == FALSE),
+ * even with --show-launcher or auto_update_on_skip set, never auto-checks. */
+static BOOL should_auto_check_on_startup(BOOL skip_requested) {
+    return should_skip_launcher(skip_requested) && !restart_parent_pid && !suppress_auto_update
+        && (force_auto_reinstall || launcher_preference(L"auto_update_on_skip"));
+}
+
 static BOOL game_command(WCHAR *command) {
     WCHAR game[CAP];path(game,L"Game.exe");
     size_t used=0;command[0]=0;
@@ -213,12 +222,13 @@ static BOOL external_only(void) {
 /* Post a status update to the UI thread. Workers never touch `status` directly;
  * procedure() owns the HWND and frees the heap copy. */
 static void post_status(const WCHAR *text) {
-    if (!window || !text) return;
+    HWND sink = update_status_sink ? update_status_sink : window;
+    if (!sink || !text) return;
     size_t length = wcslen(text) + 1;
     WCHAR *copy = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, length * sizeof(WCHAR));
     if (!copy) return;
     wcscpy(copy, text);
-    if (!PostMessageW(window, WM_STATUS, 0, (LPARAM)copy)) HeapFree(GetProcessHeap(), 0, copy);
+    if (!PostMessageW(sink, WM_STATUS, 0, (LPARAM)copy)) HeapFree(GetProcessHeap(), 0, copy);
 }
 
 typedef struct { const WCHAR *text; const WCHAR *title; UINT flags; } launcher_prompt_t;
@@ -238,6 +248,7 @@ static int WINAPI launcher_prompt(HWND owner, LPCWSTR text, LPCWSTR title, UINT 
 #include "update_progress.h"
 #include "update_details.h"
 #include "auto_update.h"
+#include "update_dialog.h"
 
 static BOOL local_server_action(const WCHAR *action);
 static BOOL stop_server(void) {
@@ -609,7 +620,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         close_checkbox=control(L"BUTTON",L"Close launcher",BS_AUTOCHECKBOX|WS_TABSTOP,412,461,120,34,CLOSE_LAUNCHER);
         play_button=control(L"BUTTON",L"Play",WS_TABSTOP|BS_DEFPUSHBUTTON,542,461,80,34,PLAY);
         checkbox_help(close_checkbox,L"Close the launcher when the game starts.");
-        update_button=control(L"BUTTON",L"Update from GitHub",WS_TABSTOP,22,505,155,30,UPDATE);
+        update_button=control(L"BUTTON",L"Updates\u2026",WS_TABSTOP,22,505,155,30,UPDATE);
         experimental_checkbox=control(L"BUTTON",L"Experimental releases",BS_AUTOCHECKBOX|WS_TABSTOP,195,505,420,30,EXPERIMENTAL);
         SendMessageW(experimental_checkbox,BM_SETCHECK,installed_experimental?BST_CHECKED:BST_UNCHECKED,0);
         creating_graphics=TRUE;
@@ -820,7 +831,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
             case EXPERIMENTAL:
                 requested_experimental=SendMessageW(experimental_checkbox,BM_GETCHECK,0,0)==BST_CHECKED;
                 begin(3);break;
-            case UPDATE:begin(3);break;
+            case UPDATE:update_dialog_open();break;
             case SAVE:if(save())settings_observed=read_settings_signature(&settings_signature);break;
             case PLAY:begin(TRUE);break;
         }return 0;
@@ -893,7 +904,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     }
     if(force_auto_reinstall)log_message(L"TEST: unattended update requested.");
     if (should_skip_launcher(skip)) {
-        if(!restart_parent_pid&&!suppress_auto_update&&(force_auto_reinstall||launcher_preference(L"auto_update_on_skip"))){
+        if(should_auto_check_on_startup(skip)){
             automatic_update=TRUE;progress_open(TRUE);progress_report(PROGRESS_CHECK,-1);
             HANDLE update=CreateThread(NULL,4*1024*1024,automatic_update_worker,NULL,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
             if(update){while(progress_wait(update,1000)==WAIT_TIMEOUT){}CloseHandle(update);}
@@ -919,6 +930,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             SetWindowTextW(status,L"Binding capture cancelled.");
             continue;
         }
+        if (update_dialog_window&&IsDialogMessageW(update_dialog_window,&msg))continue;
         if (!IsDialogMessageW(handle,&msg)) {TranslateMessage(&msg);DispatchMessageW(&msg);}
     }
     return (int)msg.wParam;
