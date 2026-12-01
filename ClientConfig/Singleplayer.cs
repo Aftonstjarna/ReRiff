@@ -17,6 +17,12 @@ namespace ReRiff {
         private static readonly object StartLock = new object();
         private static Singleplayer current;
         private readonly object storageLock = new object();
+        // Per-class cache of deserialized objects so GET /classes/<cls> does not
+        // re-read and re-parse every .json on disk. Entries are immutable copies
+        // of the cached objects, refreshed whenever the directory mtime or file
+        // count changes (external writes) or when Save/Delete invalidate a class.
+        private readonly object classCacheLock = new object();
+        private readonly Dictionary<string, ClassCacheEntry> classCache = new Dictionary<string, ClassCacheEntry>(StringComparer.Ordinal);
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
         private readonly TcpListener listener;
         private readonly string root;
@@ -148,7 +154,8 @@ namespace ReRiff {
                 if (File.Exists(path)) File.Replace(temporary, path, null); else File.Move(temporary, path);
             } finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
-        private void Save(string cls, Dictionary<string, object> value) { Write(ObjectPath(cls, (string)value["objectId"]), Encode(value)); }
+        private void Save(string cls, Dictionary<string, object> value) { Write(ObjectPath(cls, (string)value["objectId"]), Encode(value)); InvalidateClass(cls); }
+        private void InvalidateClass(string cls) { lock (classCacheLock) classCache.Remove(Safe(cls)); }
         private void ImportLegacy() {
             // Copy once, never move or overwrite the Python backend's database.
             // Its per-class JSON and file layout is also the singleplayer format.
@@ -169,9 +176,41 @@ namespace ReRiff {
             Write(marker, Encoding.UTF8.GetBytes("ReRiff singleplayer storage v1\n"));
         }
         private List<Dictionary<string, object>> All(string cls) {
-            string directory = Path.Combine(Path.Combine(root, "classes"), Safe(cls));
-            if (!Directory.Exists(directory)) return new List<Dictionary<string, object>>();
-            return Directory.GetFiles(directory, "*.json").OrderBy(p => p, StringComparer.Ordinal).Select(Load).ToList();
+            string name = Safe(cls);
+            string directory = Path.Combine(Path.Combine(root, "classes"), name);
+            lock (classCacheLock) {
+                DateTime time; int count;
+                if (Directory.Exists(directory)) { time = Directory.GetLastWriteTimeUtc(directory); count = Directory.GetFiles(directory, "*.json").Length; }
+                else { time = default(DateTime); count = 0; }
+                ClassCacheEntry entry;
+                if (classCache.TryGetValue(name, out entry) && entry.DirectoryTimeUtc == time && entry.FileCount == count)
+                    return CloneList(entry.Objects);
+                var objects = Directory.Exists(directory)
+                    ? Directory.GetFiles(directory, "*.json").OrderBy(p => p, StringComparer.Ordinal).Select(Load).ToList()
+                    : new List<Dictionary<string, object>>();
+                classCache[name] = new ClassCacheEntry { Objects = objects, DirectoryTimeUtc = time, FileCount = count };
+                return CloneList(objects);
+            }
+        }
+        private static List<Dictionary<string, object>> CloneList(List<Dictionary<string, object>> source) {
+            var result = new List<Dictionary<string, object>>(source.Count);
+            foreach (var item in source) result.Add((Dictionary<string, object>)CloneValue(item));
+            return result;
+        }
+        private static object CloneValue(object value) {
+            var dict = value as Dictionary<string, object>;
+            if (dict != null) {
+                var copy = new Dictionary<string, object>(dict.Count);
+                foreach (var pair in dict) copy[pair.Key] = CloneValue(pair.Value);
+                return copy;
+            }
+            var enumerable = value as IEnumerable;
+            if (enumerable != null && !(value is string)) {
+                var copy = new List<object>();
+                foreach (var item in enumerable) copy.Add(CloneValue(item));
+                return copy;
+            }
+            return value;
         }
         private void Seed() {
             SeedClass("Configuration", Obj("objectId", "ITz5K79wcQ", "TrackConversionCost", 0, "TrackCreatorCoinReward", 100,
@@ -252,7 +291,7 @@ namespace ReRiff {
                 string cls = Safe(parts[1]);
                 if (method == "GET" && parts.Length == 2) return Find(cls, query);
                 if (method == "GET" && parts.Length == 3) return RefreshFiles(Load(ObjectPath(cls, parts[2])));
-                if (method == "DELETE" && parts.Length == 3) { File.Delete(ObjectPath(cls, parts[2])); return Obj(); }
+                if (method == "DELETE" && parts.Length == 3) { File.Delete(ObjectPath(cls, parts[2])); InvalidateClass(cls); return Obj(); }
                 if ((method == "POST" && parts.Length == 2) || (method == "PUT" && parts.Length == 3)) {
                     bool create = method == "POST";
                     var value = create ? Obj("objectId", Guid.NewGuid().ToString("N"), "createdAt", Stamp()) : Load(ObjectPath(cls, parts[2]));
@@ -358,6 +397,11 @@ namespace ReRiff {
             return response;
         }
         private static object Field(Dictionary<string, object> value, string key) { object result; return value.TryGetValue(key, out result) ? result : null; }
+        private sealed class ClassCacheEntry {
+            internal List<Dictionary<string, object>> Objects;
+            internal DateTime DirectoryTimeUtc;
+            internal int FileCount;
+        }
         private sealed class ValueComparer : IComparer<object> {
             public int Compare(object a, object b) { return Singleplayer.Compare(a, b); }
         }

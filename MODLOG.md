@@ -1,3 +1,34 @@
+## 2026-11-30 - Stop picker search rebuild storm and cache singleplayer classes
+
+- `ClientConfig/LibrarySearchScan.cs`: `LibrarySearchSnapshot` now separates a
+  hit cap (`LimitReached`, still always retried) from inaccessible folders
+  (`UnreadableFolders`, a stable condition). A snapshot with permanently
+  unreadable folders no longer reports `reason=partial`, so an unchanged
+  library reuses its built index instead of re-walking all 14,011 tracks on
+  every picker open; catalogue changes and the 10-minute age window still
+  refresh it. The live log showed 40 permanently-unreadable folders —
+  L'Arc-en-Ciel album folders under the SFTP-mounted `AftonRemote` music root
+  that Wine/Proton cannot enumerate — which is what forced every launch to
+  re-scan the whole library.
+- `ClientConfig/NativePickerSearch.cs`: the shuffle roll now caches each
+  folder's filtered candidates and their `PickerShuffle.Signature` on the
+  session instead of re-filtering every song and re-hashing every path on
+  every roll (`RollMatches`/`RollSignatures`); the shuffle bag, refill and
+  last-track exclusion semantics are unchanged.
+- `ClientConfig/Singleplayer.cs`: `All(cls)` caches deserialized objects per
+  class and returns deep copies so `RefreshFiles`, login and update mutations
+  never corrupt the cache. Entries are invalidated on `Save`/`DELETE` and
+  re-verified against the class directory's mtime and `.json` count, so files
+  written directly into the storage folder are still discovered.
+- `ClientConfig/Tests/PickerSearchSmoke.cs`: asserts stable unreadable folders
+  no longer force a rescan while a hit cap still does.
+- Checks: `ClientConfig.csproj`, `ModArchiveCacheSmoke`, `PickerSearchSmoke`
+  and `PickerSearchBridgeSmoke` build against the .NET Framework references;
+  `ModArchiveCacheSmoke` and `PickerSearchSmoke` pass (239 assertions), and a
+  raw-HTTP singleplayer cache check (reuse, PUT/DELETE invalidation, external
+  write discovery, mutation isolation) passes under Mono.
+- QA level: 2.
+
 ## 2026-11-30 - Stat fast path for mod archive cache reuse
 
 - `ClientConfig/ModArchiveCache.cs`: `Cache()` now reuses an existing

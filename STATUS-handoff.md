@@ -60,6 +60,14 @@ CSP provider and an O(1) hash index, `readable()` uses a per-frame MRU cache
 on the frame thread, and the road-chunk splitter buckets triangles in two
 linear passes. Cold/warm timings still need to be measured and recorded.
 
+Wave 2 of the pre-stable pass targets the managed `ClientConfig/` helpers: the
+mod archive cache reuses a stat-gated sidecar instead of re-hashing the output
+`.dat`/`.zip` on every launch, the picker search snapshot no longer re-walks
+the whole library on every open just because the SFTP-mounted `AftonRemote`
+folder has ~40 permanently-unreadable subfolders, and singleplayer class
+queries reuse a per-class cache instead of re-parsing every object per request.
+Cold/warm timings on a large library still need to be measured and recorded.
+
 ## Progression defaults
 
 The client default balance now matches the packaged server: interval discounts,
@@ -118,6 +126,7 @@ the interval policy as the default rather than a custom example.
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
 | Cross-region `readable()` | 2 | Windows-only progression test passes under Wine | None |
 | Pre-stable native optimization (wave 1) | 2 | Launcher/setup/updater and client DLL build with Zig 0.14.1 `-Wall -Wextra -Werror`; 6 launcher and 7 client native regressions pass under Wine 11.0; INI polling is metadata-gated, song hashes share one CSP provider with an O(1) index, `readable()` caches committed ranges per frame, and road chunks bucket triangles in two linear passes | Cold/warm timing on a large library and a driving replay not yet run |
+| Pre-stable managed optimization (wave 2) | 2 | `ClientConfig.csproj`, `ModArchiveCacheSmoke`, `PickerSearchSmoke` and `PickerSearchBridgeSmoke` build; `ModArchiveCacheSmoke` (stat fast path), `PickerSearchSmoke` (239 assertions) and a raw-HTTP singleplayer cache check pass; picker snapshot treats stable unreadable folders as fresh, shuffle roll caches its signature, singleplayer caches classes | Cold/warm timing on a large library not yet measured |
 | Progression defaults | 2 | Client default interval 20/5/0.05/50; server `balance.json` already matched; `ProgressionLevelsSmoke`, `ProgressionRewardsSmoke` and 15 `test_balance.py` cases pass; installed `ff2e73d...` | Existing local INI already matches; no playtest needed for the default |
 
 QA levels are defined in `AGENTS.md`. A level-1 or level-2 pass does not close a
