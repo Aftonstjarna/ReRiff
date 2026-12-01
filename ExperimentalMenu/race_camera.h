@@ -743,12 +743,23 @@ static void race_hud_frame(void){
     if(!race_xinput_get)race_camera_input_init();
     BOOL select=race_button_down(race_hud_button)||race_key_down(race_hud_key);
     if(select&&!race_hud_select_previous){
-        race_hud_toggle();
         if(race_photo_active){
-            int visible=race_hud_visible_query?race_hud_visible_query():1;
-            race_photo_hud_hidden=visible?FALSE:TRUE;
+            /* Photo mode owns the HUD state. Drive it from
+             * race_photo_hud_hidden so the native show flag (intermittent at
+             * toggle time) cannot re-hide the HUD; query the flag only for a
+             * trace cross-check. */
+            BOOL show=race_photo_hud_hidden;
+            if(race_hud_set_visible)race_hud_set_visible(show?1:0);
+            race_photo_hud_hidden=show?FALSE:TRUE;
             race_photo_hud_user_toggled=TRUE;
-            log_line(visible?"Photo mode: Select showed the HUD.":"Photo mode: Select hid the HUD.");
+            if(race_camera_trace&&race_hud_visible_query){
+                char line[128];
+                snprintf(line,sizeof(line),"Photo mode HUD toggle: requested=%d native=%d.",show?1:0,race_hud_visible_query());
+                log_line(line);
+            }
+            log_line(show?"Photo mode: Select showed the HUD.":"Photo mode: Select hid the HUD.");
+        }else{
+            race_hud_toggle();
         }
     }
     race_hud_select_previous=select;

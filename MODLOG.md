@@ -1,3 +1,22 @@
+## 2026-12-01 - Fix photo-mode HUD toggle and pin L3 effect chords
+
+- Photo mode now drives the race HUD from its own `race_photo_hud_hidden`
+  state through `race_hud_set_visible()`, instead of re-reading the native
+  show flag while the toggle is in flight (the flag is intermittent at that
+  moment and could immediately re-hide the HUD). The native flag is only
+  queried for the optional `race_orbit_trace` log line, and the non-photo
+  path still uses the original native toggle.
+- Add `ExperimentalMenu/test_photo_hud.c`: checks the Select edge detection and
+  both HUD directions in photo mode, the unchanged non-photo toggle, and that
+  `left_thumb+a` / `left_thumb+x` parse as two-button chords while a bare `a`
+  does not (DOF/bloom require L3).
+- Wire the new test into the Windows regression loop in
+  `.github/workflows/client-checks.yml`.
+- Checks: client DLL builds with `zig cc -Wall -Wextra -Werror`; the photo HUD,
+  prop retention, Last.fm scrobbler, customs unlocks and menu tests all PASS
+  under Wine; `git diff --check` clean.
+- QA level: 3 (automated regression plus Wine run; no live race playtest).
+
 ## 2026-12-01 - Refresh README feature list and stable/beta notes
 
 - Replace the `README.md` feature summary with a grouped Features section under
