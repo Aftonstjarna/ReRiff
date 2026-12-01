@@ -39,6 +39,10 @@ leaderboards, ghosts and asset mods.
   full-HUD/DOF/Bloom toggles (**Select/View**, **L3+A** / **F10**, **L3+X** /
   **F11**) and a visual retention slider (**0–10**) *(Beta)*.
 
+![Photo mode with the HUD hidden and a free camera](docs/images/reriff-photo-mode.png)
+
+![Visual retention keeps more road, wall and scenery loaded](docs/images/reriff-retention.png)
+
 ### Controls & launcher
 
 - Skip-launcher launches, unattended updates and a clean uninstall that keeps
