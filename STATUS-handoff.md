@@ -8,8 +8,9 @@ move changes.
 ## Identity
 
 - Branch: `codex/stabilization`, based on `origin/reriff/experimental-client` at `b34cd8f`. The security/stability pass lives here; the client worktree remains `codex/experimental-livery-merge`.
-- Client code head: latest commit on this branch. `1.5.0-beta.9` is published;
-  the post-beta occluder fixes are dev builds until the next beta.
+- Client code head: latest commit on this branch. `1.5.0-beta.10` is published,
+  carrying the exact-OBB occluder, update window, launcher hardening and the
+  Wave 1/2 optimization pass; the stable 1.4.10 backport remains deferred.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
 - Installed native `ReRiff.Notify.dll`: `1001e737a6dad81a2ef946f190c4a848e40f42ec389462fce4fdd1fca85cdd92` (dev whole-arch culling; earlier dev builds and beta.9 official `0b75f45e...` backed up in `.bak/versions`).

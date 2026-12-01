@@ -1,3 +1,19 @@
+## 2026-11-30 - Cut 1.5.0-beta.10 experimental client and server beta
+
+- Bump `VERSION` to `1.5.0-beta.10` and add the release notes: exact 3D model
+  OBB occluders plus the 3D chunk locator, rail hiding and zero-sample
+  filtering; the popout update window and startup auto-update gating; WP3
+  launcher hardening; Wave 1/2 optimizations; and container admin Basic auth
+  with the loopback bypass toggle.
+- Pre-release CI verified green: client checks `46577280801` (Wave 2, head
+  `ed6cebf`), `46573652099` (Wave 1), launcher checks `46573651948` (Wave 1)
+  and container `46570197153` (WP5) all completed successfully.
+- Sync `codex/server-security` with `codex/stabilization` so the
+  `:experimental` container image reports the same `VERSION`.
+- Checks: release-metadata and client-update tests pass locally; `git diff
+  --check` clean.
+- QA level: 1 (release cut and metadata).
+
 ## 2026-11-30 - Stop picker search rebuild storm and cache singleplayer classes
 
 - `ClientConfig/LibrarySearchScan.cs`: `LibrarySearchSnapshot` now separates a
