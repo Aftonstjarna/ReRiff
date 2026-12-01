@@ -87,8 +87,7 @@ haven't imported. **Esc/B** clears search before leaving the picker.
 
 ![Music search in the picker](docs/images/reriff-music-search.png)
 
-Steam virtual-keyboard input remains unresolved in the tested Proton setup;
-use a physical keyboard with Steam's keyboard closed. M4A playback is not supported.
+Steam virtual-keyboard input works in Steam Gaming Mode / Gamescope; tested on Bazzite 45 it does not work in KDE desktop mode
 
 [Music search guide](https://github.com/Aftonstjarna/ReRiff/wiki/Music-search-and-beta-features)
 · [Set up Last.fm](https://github.com/Aftonstjarna/ReRiff/wiki/Last.fm)
