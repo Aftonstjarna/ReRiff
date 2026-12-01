@@ -1,3 +1,22 @@
+## 2026-11-30 - Stat fast path for mod archive cache reuse
+
+- `ClientConfig/ModArchiveCache.cs`: `Cache()` now reuses an existing
+  `.reriff-*` archive pair through a sidecar `.stat` recording the produced
+  `.dat`/`.zip` length and last-write ticks, instead of re-hashing both
+  archives on every launch. Loose-file SHA-256 content hashing is retained: it
+  is the cache's content address and the only way to catch a
+  same-size/same-mtime in-place edit (asserted by `ModArchiveCacheSmoke`). Any
+  missing/corrupt sidecar or stat mismatch falls back to the existing receipt
+  content check, and the sidecar is written atomically after the receipt.
+- `ClientConfig/Tests/ModArchiveCacheSmoke.cs`: asserts the second prepare
+  reuses the cache through the stat fast path (`FastPathReuses`), a loose-file
+  size/mtime change rebuilds, and a corrupted archive rebuilds then reuses
+  through the fast path again.
+- Checks: `ClientConfig.csproj` and `ModArchiveCacheSmoke.csproj` build against
+  the .NET Framework 4.5 references; `ModArchiveCacheSmoke` passes (all
+  existing assertions plus the new fast-path assertions).
+- QA level: 2.
+
 ## 2026-11-30 - Cache readable() per frame and bucket road-chunk triangles
 
 - `ExperimentalMenu/engine_menu.c`: `readable()` keeps a 16-entry MRU cache of

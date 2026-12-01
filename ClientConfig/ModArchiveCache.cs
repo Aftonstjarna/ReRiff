@@ -1,6 +1,7 @@
 // ReRiff owns cache construction only. The original engine mounts and reads VFS.
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Security.Cryptography;
@@ -8,6 +9,12 @@ using System.Security.Cryptography;
 namespace ReRiff {
     internal static partial class ModArchiveCache {
         const string Version="reriff-loose-cache-v1";
+        // Sidecar recording the produced archive metadata so a subsequent launch
+        // can reuse a cache without re-hashing the .dat/.zip outputs. Loose-file
+        // content hashing is retained: it is the cache's content address and the
+        // only way to catch a same-size/same-mtime in-place edit.
+        const string StatVersion="reriff-stat-v1";
+        internal static int FastPathReuses;
         internal sealed class Entry {
             internal string Name, Source, SourceHash;
             internal byte[] Data;
@@ -146,6 +153,30 @@ namespace ReRiff {
                 for(int i=0;i<entries.Count;i++){var e=entries[i];w.Write(2u);w.Write((uint)e.Method);w.Write(e.Packed);w.Write(e.Size);w.Write((uint)e.Name.Length);w.Write(offsets[i]);w.Write(centrals[i]);}w.Write(pool.ToArray());
             }
         }
+        static string OutputStat(string path) {
+            if(!File.Exists(path))return null;
+            FileInfo info=new FileInfo(path);
+            return info.Length.ToString(CultureInfo.InvariantCulture)+" "+info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+        }
+        // Reuse a cache pair whose produced archives still match their recorded
+        // length/mtime, without reading or hashing either archive. The receipt is
+        // the durable integrity check; the sidecar only short-circuits it.
+        static bool TryFastReuse(string stem) {
+            string statPath=stem+".stat";
+            if(!File.Exists(statPath))return false;
+            try {
+                if(new FileInfo(statPath).Length>1024)return false;
+                string[] lines=File.ReadAllLines(statPath);
+                if(lines.Length!=3||lines[0]!=StatVersion)return false;
+                string dat=OutputStat(stem+".dat"),zip=OutputStat(stem+".zip");
+                if(dat==null||zip==null||dat!=lines[1]||zip!=lines[2])return false;
+                FastPathReuses++;return true;
+            }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }
+        static void WriteStat(string stem) {
+            try{using(var f=new FileStream(stem+".stat",FileMode.CreateNew,FileAccess.Write))using(var w=new StreamWriter(f))w.Write(StatVersion+"\n"+OutputStat(stem+".dat")+"\n"+OutputStat(stem+".zip")+"\n");}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+        }
         static string Cache(string folder,string prefix,string fingerprint,List<Entry> entries) {
             string stem=Path.Combine(folder,prefix+Key(Version+"\n"+fingerprint));
             string receipt=stem+".receipt";
@@ -154,12 +185,12 @@ namespace ReRiff {
             foreach(string candidate in candidates){
                 string existing=candidate.Substring(0,candidate.Length-8);
                 if(!File.Exists(candidate)||!File.Exists(existing+".dat")||!File.Exists(existing+".zip"))continue;
-                Regular(candidate);if(new FileInfo(candidate).Length>256)continue;if(File.ReadAllText(candidate)==Version+"\n"+Digest(existing+".dat")+"\n"+Digest(existing+".zip"))return existing;
+                Regular(candidate);if(new FileInfo(candidate).Length>256)continue;if(TryFastReuse(existing))return existing;if(File.ReadAllText(candidate)==Version+"\n"+Digest(existing+".dat")+"\n"+Digest(existing+".zip"))return existing;
             }
             // Never overwrite unknown files, an in-use cache, or an incomplete pair.
             if(File.Exists(receipt)||File.Exists(stem+".dat")||File.Exists(stem+".zip"))stem+="-"+Guid.NewGuid().ToString("N");
             string temporary=stem+"-building-"+Guid.NewGuid().ToString("N");
-            try{WritePair(temporary,entries);File.Move(temporary+".zip",stem+".zip");File.Move(temporary+".dat",stem+".dat");using(var receiptFile=new FileStream(stem+".receipt",FileMode.CreateNew,FileAccess.Write))using(var writer=new StreamWriter(receiptFile))writer.Write(Version+"\n"+Digest(stem+".dat")+"\n"+Digest(stem+".zip"));}
+            try{WritePair(temporary,entries);File.Move(temporary+".zip",stem+".zip");File.Move(temporary+".dat",stem+".dat");using(var receiptFile=new FileStream(stem+".receipt",FileMode.CreateNew,FileAccess.Write))using(var writer=new StreamWriter(receiptFile))writer.Write(Version+"\n"+Digest(stem+".dat")+"\n"+Digest(stem+".zip"));WriteStat(stem);}
             finally{foreach(string extension in new[]{".dat",".zip"})if(File.Exists(temporary+extension))File.Delete(temporary+extension);}
             return stem;
         }
