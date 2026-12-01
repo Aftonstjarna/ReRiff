@@ -49,6 +49,13 @@ static HWND experimental_checkbox;
 static HWND networking_checkbox, skip_checkbox, auto_update_checkbox, close_checkbox;
 static ULONGLONG settings_signature;
 static BOOL settings_observed=FALSE;
+/* The 500 ms poll checks file metadata first and only re-reads the INI content
+ * when that tuple changes, so an idle launcher does no file I/O. */
+static ULONGLONG settings_meta_signature;
+static ULONGLONG settings_content_signature;
+static BOOL settings_content_valid=FALSE;
+static BOOL settings_rehash_pending=FALSE;
+static void settings_signature_force(void);
 static BOOL installed_experimental=FALSE, requested_experimental=FALSE;
 static HFONT font,restart_font;
 enum { PAGE_SERVERS, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_LANGUAGES, PAGE_SCROBBLING, PAGE_DIAGNOSTICS, PAGE_COUNT };
@@ -447,12 +454,36 @@ static BOOL save(void) {
         && WritePrivateProfileStringW(L"launcher",L"auto_update_on_skip",SendMessageW(auto_update_checkbox,BM_GETCHECK,0,0)==BST_CHECKED?L"true":L"false",ini)
         && WritePrivateProfileStringW(L"launcher",L"close_on_game_start",SendMessageW(close_checkbox,BM_GETCHECK,0,0)==BST_CHECKED?L"true":L"false",ini);
     if (!ok) rr_show_error(window,L"ReRiff",L"Could not save server.ini.");
-    else SetWindowTextW(status,L"Settings saved. They apply on the next game start.");
+    else {settings_signature_force();SetWindowTextW(status,L"Settings saved. They apply on the next game start.");}
     return ok;
 }
 
-/* Watch content rather than timestamps: the game replaces the INI atomically. */
-static BOOL read_settings_signature(ULONGLONG *signature) {
+/* Watch content rather than timestamps: the game replaces the INI atomically.
+ * Polling still checks the cheap metadata tuple first; the FNV pass over the
+ * file contents only runs when existence, size or write time changes. */
+static BOOL settings_metadata_signature(ULONGLONG *signature) {
+    ULONGLONG hash=14695981039346656037ULL;
+    const WCHAR *names[]={L"server.ini",L"client.ini",L"singleplayer.ini"};
+    for(unsigned n=0;n<3;n++) {
+        WCHAR name[CAP];path(name,names[n]);
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if(!GetFileAttributesExW(name,GetFileExInfoStandard,&data)) {
+            DWORD error=GetLastError();
+            if(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND) {
+                hash^=0x9e3779b97f4a7c15ULL;hash*=1099511628211ULL;continue;
+            }
+            return FALSE;
+        }
+        hash^=n+1;hash*=1099511628211ULL;
+        hash^=(ULONGLONG)data.nFileSizeLow;hash*=1099511628211ULL;
+        hash^=(ULONGLONG)data.nFileSizeHigh;hash*=1099511628211ULL;
+        hash^=(ULONGLONG)data.ftLastWriteTime.dwLowDateTime;hash*=1099511628211ULL;
+        hash^=(ULONGLONG)data.ftLastWriteTime.dwHighDateTime;hash*=1099511628211ULL;
+    }
+    *signature=hash;return TRUE;
+}
+
+static BOOL settings_content_hash(ULONGLONG *signature) {
     ULONGLONG hash=14695981039346656037ULL;
     const WCHAR *names[]={L"server.ini",L"client.ini",L"singleplayer.ini"};
     for(unsigned n=0;n<3;n++) {
@@ -464,6 +495,26 @@ static BOOL read_settings_signature(ULONGLONG *signature) {
         CloseHandle(file);if(!ok)return FALSE;
     }
     *signature=hash;return TRUE;
+}
+
+static BOOL read_settings_signature(ULONGLONG *signature) {
+    ULONGLONG meta;
+    if(!settings_metadata_signature(&meta))return FALSE;
+    if(!settings_content_valid||settings_rehash_pending||meta!=settings_meta_signature) {
+        ULONGLONG content;
+        if(!settings_content_hash(&content))return FALSE;
+        settings_content_signature=content;
+        settings_meta_signature=meta;
+        settings_content_valid=TRUE;
+        settings_rehash_pending=FALSE;
+    }
+    *signature=settings_content_signature;return TRUE;
+}
+
+/* A launcher write can land within the filesystem's timestamp resolution, so
+ * force the next poll to re-read the content even if the tuple looks equal. */
+static void settings_signature_force(void) {
+    settings_rehash_pending=TRUE;
 }
 
 static void update_networking_controls(void) {

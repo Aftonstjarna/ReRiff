@@ -1,3 +1,23 @@
+## 2026-11-30 - Cut launcher INI polling and song-sync hashing overhead
+
+- `NativeLauncher/launcher.c`: `read_settings_signature` now checks
+  `GetFileAttributesExW` metadata (existence, size, last-write time) for
+  `server.ini`, `client.ini` and `singleplayer.ini` on every 500 ms tick and
+  only runs the FNV content pass when that tuple changes, on the first poll or
+  after `save()` forces a re-read. Atomic replacements and live edits still
+  reload exactly as `test_menu_persistence` expects.
+- `NativeLauncher/song_hash_cache.h` + `song_sync.h`: one `HCRYPTPROV` is
+  acquired per song-sync pass and reused by `song_path_key`/`song_hash`
+  instead of acquire/release per file, and `song_hash_cached`/`song_hash_store`
+  use a 32K-slot open-addressed index built on load (updated on insert/evict)
+  instead of scanning up to 10,000 entries. The sidecar header, record layout,
+  expiry and file-metadata checks are unchanged.
+- Checks: launcher/setup/updater build with Zig 0.14.1
+  (`-Wall -Wextra -Werror`); `test_song_cache`, `test_performance_cache`,
+  `test_menu_persistence`, `test_auto_preferences`, `test_update_dialog` and
+  `test_steam_arguments` pass under Wine 11.0.
+- QA level: 2.
+
 ## 2026-11-30 - Expand CI test discovery with self-contained tests
 
 - Verify every candidate test locally, then wire the passing ones into CI:
