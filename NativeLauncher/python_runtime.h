@@ -1,6 +1,7 @@
 /* Windows-only, consented bootstrap of the pinned private Python runtime.
  * Shared by setup and launcher; never installs into PATH or the registry. */
 #include "logging.h"
+#include "staging_temp.h"
 #include <wincrypt.h>
 #include <wininet.h>
 #define PYTHON_RUNTIME_URL L"https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip"
@@ -73,7 +74,7 @@ static BOOL ensure_private_python(HWND owner,const WCHAR *game,BOOL prompt){
     if(!prompt||python_runtime_prompt(owner,L"Install Python for ReRiff?\n\nSetup will download a verified private Python runtime from python.org into this game's localserver\\windows-python folder. It is used for Windows setup, updates and optional server controls.\n\nYour system Python, PATH and registry will stay unchanged.",L"ReRiff — Install private Python",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return FALSE;
     python_runtime_log(game,"Private Python 3.13.17 installation requested.");
     CreateDirectoryW(local,NULL);
-    if(_snwprintf(stage,CAP,L"%ls\\.python-install-%lu-%llu",local,(unsigned long)GetCurrentProcessId(),(unsigned long long)GetTickCount64())<0||!CreateDirectoryW(stage,NULL))return FALSE;
+    if(!rr_create_unique_dir(local,L".python-install",stage,CAP))return FALSE;
     BOOL ok=FALSE;
     if(_snwprintf(archive,CAP,L"%ls\\python.zip",stage)<0||_snwprintf(expanded,CAP,L"%ls\\runtime",stage)<0||_snwprintf(script,CAP,L"%ls\\extract.ps1",stage)<0)goto done;
     if(!python_download(archive))goto done;

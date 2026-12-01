@@ -88,9 +88,9 @@ the interval policy as the default rather than a custom example.
 
 | Area | Level | Evidence | Open |
 | --- | --- | --- | --- |
-| Windows package safety | 2 | Streaming extraction cap, explicit self-test errors and process-record handling; shared `command_line.h` argv quoting with truncation checks; worker-thread UI updates moved to the UI thread (`post_status`, `launcher_prompt`, setup consent snapshot) — 5 Wine tests pass | Launcher TOCTOU work pending |
-| Launcher stack safety | 2 | Launcher/setup/updater build with 8 MiB stack; bounded heap stage removal; `test_python_runtime` passes under Wine | Redirect validation and temp randomization pending |
-| Launcher download security | 2 | Non-HTTPS URLs rejected; `INTERNET_FLAG_SECURE` set; update download and Python download tests pass | Live update not run |
+| Windows package safety | 2 | Streaming extraction cap, explicit self-test errors and process-record handling; shared `command_line.h` argv quoting with truncation checks; worker-thread UI updates moved to the UI thread (`post_status`, `launcher_prompt`, setup consent snapshot); `staging_temp.h` closes the temp-dir/temp-file TOCTOU races (`rr_staging_root`, `rr_create_unique_dir`, reparse-point rejection) and `updater.c` re-verifies the handoff files — 8 Wine tests pass | Redirect/allowlist validation pending |
+| Launcher stack safety | 2 | Launcher/setup/updater build with 8 MiB stack; bounded heap stage removal; unique random staging directories via `rr_create_unique_dir`; `test_python_runtime` passes under Wine | Redirect validation pending |
+| Launcher download security | 2 | Non-HTTPS URLs rejected; `INTERNET_FLAG_SECURE` set; update download and Python download tests pass | Redirect/allowlist validation pending |
 | Server security | 1 | 21 unit tests pass for path traversal, file headers, local status, admin gating, credential redaction/logout and request bounds | Container smoke and the remaining native/CI packages pending |
 | Native and managed builds | 2 | Native client `4399a18...` builds; `test_prop_retention`, `test_retention_trim` and `test_track_pool` pass under Wine; managed helper unchanged | Re-run the full client checks before a beta |
 | Custom car names | 4 | PATTY visible in the garage on the installed client | Confirm 1967 "Baby" after the next garage check |

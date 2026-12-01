@@ -1,3 +1,31 @@
+## 2026-11-30 - Remove temp-file races and centralize private staging directories
+
+- Add `NativeLauncher/staging_temp.h` with TOCTOU-safe helpers shared by the
+  launcher, setup, updater and local-server paths: `rr_staging_root` (a private
+  per-user `%LOCALAPPDATA%\ReRiff\staging` base with a `%TEMP%\ReRiff-staging`
+  fallback), `rr_create_unique_dir` (direct `CreateDirectoryW` of a 128-bit
+  random name — no `GetTempFileNameW` + `DeleteFileW` race), `rr_is_safe_directory`,
+  `rr_is_safe_regular_file` and `rr_remove_tree`. Every helper rejects
+  `FILE_ATTRIBUTE_REPARSE_POINT`; the random ID uses `CryptGenRandom` (with a
+  mixed-entropy fallback for a Wine prefix that is still initializing).
+- Route the update work directory (`check_updates`), the Windows and Linux local
+  server helpers, the language and uninstall actions, `stop_server`'s Wine
+  branch and the private Python stage (`ensure_private_python`) through unique
+  staging directories, each writing its `result.ini`/`result.txt` inside a
+  private directory instead of a deleted shared `%TEMP%` file and cleaning up
+  with `rr_remove_tree` on every exit path.
+- Harden `updater.c`: verify `work` is a real, non-reparse directory and that
+  both `resume-command.txt` and `apply-command.txt` are regular non-reparse
+  files before reading them, so a planted junction cannot redirect the handoff.
+- Fix `test_update_details` cleanup for the routed `client.ini` the config shim
+  writes; extend `test_python_runtime` to assert `rr_create_unique_dir` yields
+  distinct 32-hex names and refuses a missing parent.
+- Tests: `test_python_runtime`, `test_update_details`, `test_stop_server`,
+  `test_linux_server`, `test_steam_arguments`, `test_auto_preferences`,
+  `test_update_progress` and `test_update_download_errors` pass under Wine;
+  launcher, setup and updater build with `-Wall -Wextra -Werror`.
+- QA level: 2.
+
 ## 2026-11-30 - Move launcher UI updates off worker threads
 
 - Add `WM_STATUS` and `post_status()` so the update worker posts status text to

@@ -246,25 +246,26 @@ static BOOL stop_server(void) {
         typedef char * (__cdecl *unix_fn)(LPCWSTR);
         union {FARPROC address;unix_fn function;} conversion;
         conversion.address=GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"wine_get_unix_file_name");
-        WCHAR script[CAP],host[CAP],system[CAP],command[CAP],temporary[CAP],result[CAP],host_result[CAP],start[CAP];
+        WCHAR script[CAP],host[CAP],system[CAP],command[CAP],staging[CAP],work[CAP],result[CAP],host_result[CAP],start[CAP];
         path(script,L"localserver\\stop-server-host.sh");
         if(!conversion.address||GetFileAttributesW(script)==INVALID_FILE_ATTRIBUTES){wcscpy(message,L"The local stop-server helper is missing.");return FALSE;}
-        if(!GetTempPathW(CAP,temporary)||!GetTempFileNameW(temporary,L"rrs",0,result))return FALSE;
-        DeleteFileW(result);
-        char *value=conversion.function(script);if(!value)return FALSE;
+        if(!rr_staging_root(staging,CAP)||!rr_create_unique_dir(staging,L"stop",work,CAP))return FALSE;
+        _snwprintf(result,CAP,L"%ls\\result.txt",work);result[CAP-1]=0;
+        char *value=conversion.function(script);if(!value){rr_remove_tree(work);return FALSE;}
         MultiByteToWideChar(CP_UTF8,0,value,-1,host,CAP);HeapFree(GetProcessHeap(),0,value);
-        value=conversion.function(result);if(!value)return FALSE;
+        value=conversion.function(result);if(!value){rr_remove_tree(work);return FALSE;}
         MultiByteToWideChar(CP_UTF8,0,value,-1,host_result,CAP);HeapFree(GetProcessHeap(),0,value);
         GetSystemDirectoryW(system,CAP);
         _snwprintf(start,CAP,L"%ls\\start.exe",system);start[CAP-1]=0;
         const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host,L"--result",host_result};
-        if(!rr_cmd_build(command,CAP,tokens,7)){wcscpy(message,L"The local stop helper command is too long.");return FALSE;}
-        PROCESS_INFORMATION process;if(!spawn(command,TRUE,&process)){wcscpy(message,L"Could not invoke the local stop helper.");return FALSE;}
+        if(!rr_cmd_build(command,CAP,tokens,7)){rr_remove_tree(work);wcscpy(message,L"The local stop helper command is too long.");return FALSE;}
+        PROCESS_INFORMATION process;if(!spawn(command,TRUE,&process)){rr_remove_tree(work);wcscpy(message,L"Could not invoke the local stop helper.");return FALSE;}
         CloseHandle(process.hThread);CloseHandle(process.hProcess);
         ULONGLONG deadline=GetTickCount64()+15000;
         while(GetFileAttributesW(result)==INVALID_FILE_ATTRIBUTES&&GetTickCount64()<deadline)Sleep(100);
         FILE *file=_wfopen(result,L"rb");char outcome[2048]="";
-        if(file){size_t count=fread(outcome,1,sizeof(outcome)-1,file);outcome[count]=0;fclose(file);DeleteFileW(result);}
+        if(file){size_t count=fread(outcome,1,sizeof(outcome)-1,file);outcome[count]=0;fclose(file);}
+        rr_remove_tree(work);
         if(strcmp(outcome,"ok\n")){
             if(*outcome){WCHAR detail[2048];MultiByteToWideChar(CP_UTF8,0,outcome,-1,detail,2048);log_message(detail);}
             wcscpy(message,L"Server shutdown was not confirmed. Check localserver/server-console.log.");return FALSE;

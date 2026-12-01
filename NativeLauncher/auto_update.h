@@ -3,6 +3,7 @@
 #include <wincrypt.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include "staging_temp.h"
 #include "update_check_cache.h"
 static void update_timing(const WCHAR *stage,ULONGLONG start){
     WCHAR line[256];_snwprintf(line,256,L"Timing: %ls %llu ms",stage,(unsigned long long)(GetTickCount64()-start));log_message(line);
@@ -136,7 +137,7 @@ static BOOL check_updates(void) {
     ULONGLONG started=GetTickCount64(),preflight_started=0;
     update_problem[0]=update_failure[0]=update_work[0]=0;
     if(update_check_recent()){wcscpy(message,L"Recently checked for updates; starting installed version.");log_message(message);return TRUE;}
-    WCHAR temporary[CAP],work[CAP],api[CAP],sums[CAP],archive[CAP],url[CAP],filename[256],hash_w[65],command[CAP],name[CAP],source[CAP];
+    WCHAR staging[CAP],work[CAP],api[CAP],sums[CAP],archive[CAP],url[CAP],filename[256],hash_w[65],command[CAP],name[CAP],source[CAP];
     BOOL ok=FALSE;PROCESS_INFORMATION process;char expected[65]="",*body=NULL;GithubRelease selected={0};ReleasePackage package;
     const WCHAR *failure=L"Could not read the GitHub release list";
     work[0]=0;
@@ -145,8 +146,7 @@ static BOOL check_updates(void) {
     body=HeapAlloc(GetProcessHeap(),0,UPDATE_JSON_LIMIT);if(!body)goto done;
     DWORD limit=15000;InternetSetOptionW(session,INTERNET_OPTION_CONNECT_TIMEOUT,&limit,sizeof(limit));
     InternetSetOptionW(session,INTERNET_OPTION_RECEIVE_TIMEOUT,&limit,sizeof(limit));
-    if(!GetTempPathW(CAP,temporary)||!GetTempFileNameW(temporary,L"rru",0,work))goto done;
-    DeleteFileW(work);if(!CreateDirectoryW(work,NULL))goto done;
+    if(!rr_staging_root(staging,CAP)||!rr_create_unique_dir(staging,L"update",work,CAP))goto done;
     for(unsigned page=1;;page++){
         /* GitHub returns at most 100 releases per page. Publication order can
          * differ from tag/commit order, so inspect every page before choosing. */
