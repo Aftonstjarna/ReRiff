@@ -11,7 +11,9 @@
   while roadside buildings that clear the track stay visible without side pop.
 - Tests: `test_prop_retention` verifies wide-crossing vs roadside-clearing OBBs
   and tall-from-below vs short-city-below OBBs under Wine.
-- QA level: 2. Live replay of the mid-track pink building pending.
+- QA level: 4. Verified live on Gackt - Vanilla and across multiple other tracks
+  with no side pop-in or road surface culling. Installed
+  `1001e737a6dad81a2ef946f190c4a848e40f42ec389462fce4fdd1fca85cdd92`.
 
 ## 2026-11-30 - Locate the occluder road block from 3D chunk positions
 

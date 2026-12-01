@@ -98,7 +98,7 @@ the interval policy as the default rather than a custom example.
 | Visual retention 0-10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
 | Occluder pass | 4 | Hanataba No Kimi, 22,713 m, 4,930 blocks, tier 10; no roadside flicker; `track_points=24`, `occluders` mostly `0/0/0` with two `0/0/1` samples | One small intersection near the finish is outside the band; monitor for larger obstructions |
 | Occluder at track finish | 2 | Latest log drops `track_points` 24 -> 8 -> 4 at the end; nearest-chunk fallback and `occluder_block` trace installed `88ef463...` | Fixed; keep checking `track_points` at the finish |
-| Close building overhang | 2 | Gackt - Vanilla middle; fixed 12% corridor hid 39-46 buildings; perspective corridor (road width + 8 m at depth) and 2 s hold installed `4399a18...` | Obstruction hides well; retest for side pop-in |
+| Close building overhang | 4 | Gackt - Vanilla middle; exact 3D model OBB test (`b5c137f`, installed `1001e737...`) replaces the origin-only screen corridor — a wide off-centre building hides only when its mesh crosses the road | Verified live on Gackt - Vanilla and across multiple other tracks; no side pop-in or road surface culling |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
