@@ -19,18 +19,25 @@ namespace ReRiff {
     internal sealed class LibrarySearchSnapshot {
         internal readonly LibrarySearchSong[] Songs;
         internal readonly PickerSearchIndex Index;
-        internal readonly bool Partial;
+        // A bounded scan that hit its cap is genuinely incomplete and always
+        // retries. Inaccessible folders are a stable condition: an unchanged
+        // catalogue still reuses the completed index instead of re-walking the
+        // whole library every open.
+        internal readonly bool LimitReached;
+        internal readonly string[] UnreadableFolders;
         private readonly HashSet<string> roots;
         private readonly byte[] catalogue;
         private readonly DateTime completed;
-        internal LibrarySearchSnapshot(string[] roots,byte[] catalogue,LibrarySearchSong[] songs,PickerSearchIndex index,bool partial,DateTime completed) {
+        internal LibrarySearchSnapshot(string[] roots,byte[] catalogue,LibrarySearchSong[] songs,PickerSearchIndex index,bool limitReached,string[] unreadableFolders,DateTime completed) {
             this.roots=new HashSet<string>(roots,StringComparer.OrdinalIgnoreCase);
             this.catalogue=catalogue==null?null:(byte[])catalogue.Clone();
-            Songs=(LibrarySearchSong[])songs.Clone();Index=index;Partial=partial;this.completed=completed;
+            Songs=(LibrarySearchSong[])songs.Clone();Index=index;LimitReached=limitReached;
+            UnreadableFolders=unreadableFolders==null?new string[0]:(string[])unreadableFolders.Clone();
+            this.completed=completed;
         }
         internal bool Matches(string[] paths) {return roots.SetEquals(paths);}
         internal string Freshness(byte[] bytes,DateTime now) {
-            if(Partial)return "partial";
+            if(LimitReached)return "partial";
             if(now<completed)return "clock";
             if(now-completed>=TimeSpan.FromMinutes(10))return "age";
             if(bytes==null||catalogue==null)return "catalogue-missing";

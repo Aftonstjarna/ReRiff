@@ -33,6 +33,11 @@ namespace ReRiff {
             internal int Revision,Published=-1,Applied=-1,Total;
             internal int[] Matches;
             internal bool Failed,Partial,Searching;
+            // Per-folder shuffle candidates and their signature, so each roll
+            // reuses the folder's already-filtered list and hash instead of
+            // re-filtering every song and re-hashing every path.
+            internal Dictionary<string,LibrarySearchSong[]> RollMatches=new Dictionary<string,LibrarySearchSong[]>(StringComparer.OrdinalIgnoreCase);
+            internal Dictionary<string,ulong> RollSignatures=new Dictionary<string,ulong>(StringComparer.OrdinalIgnoreCase);
         }
         private static Session current;
         private static LibrarySearchSnapshot library;
@@ -112,7 +117,7 @@ namespace ReRiff {
                     if(previous!=null&&!previous.Matches(scanRoots))previous=null;
                     if(previous!=null) {
                         string freshness=previous.Freshness(catalogue,DateTime.UtcNow);bool fresh=freshness=="fresh";
-                        lock(gate){if(current!=session)return;session.Songs=previous.Songs;session.Index=previous.Index;session.Partial=!fresh||previous.Partial;session.Revision++;}
+                        lock(gate){if(current!=session)return;session.Songs=previous.Songs;session.Index=previous.Index;session.Partial=!fresh||previous.LimitReached;session.Revision++;}
                         Search(session);
                         NativeReelBridge.Log("Picker index reused: tracks="+previous.Songs.Length+" refresh="+(!fresh)+" reason="+freshness);
                         if(fresh)return;
@@ -121,14 +126,16 @@ namespace ReRiff {
                     // scan replaces, rather than merges, so deleted files vanish.
                     var visible=previous==null?cached:Merge(cached,previous.Songs);
                     var scan=LibrarySearchScan.Run(scanRoots,cached,session.Cancel.Token,100000,songs=>Publish(session,Merge(visible,songs),true));
-                    bool partial=scan.LimitReached||scan.UnreadableFolders.Length>0;
+                    // Inaccessible folders are stable and do not mark the scan
+                    // partial; only a hit cap means more tracks may remain.
+                    bool partial=scan.LimitReached;
                     Publish(session,scan.Songs,partial);
                     if(scan.UnreadableFolders.Length>0){
                         var sample=new StringBuilder();int shown=scan.UnreadableFolders.Length<5?scan.UnreadableFolders.Length:5;
                         for(int i=0;i<shown;i++){if(i>0)sample.Append("; ");sample.Append(scan.UnreadableFolders[i]);}
                         NativeReelBridge.Log("Picker unreadable: "+scan.UnreadableFolders.Length+" e.g. "+sample);
                     }
-                    lock(gate){if(current==session&&!session.Cancel.IsCancellationRequested)library=new LibrarySearchSnapshot(scanRoots,catalogue,session.Songs,session.Index,partial,DateTime.UtcNow);}
+                    lock(gate){if(current==session&&!session.Cancel.IsCancellationRequested)library=new LibrarySearchSnapshot(scanRoots,catalogue,session.Songs,session.Index,scan.LimitReached,scan.UnreadableFolders,DateTime.UtcNow);}
                     NativeReelBridge.Log("Picker scan completed: tracks="+scan.Songs.Length+" unreadable="+scan.UnreadableFolders.Length+" elapsed_ms="+clock.ElapsedMilliseconds);
                 }catch(OperationCanceledException){}catch(Exception error){lock(gate){if(current==session)session.Failed=true;}NativeReelBridge.Log("Picker worker failed: "+error.GetType().Name);}
             });
@@ -245,33 +252,35 @@ namespace ReRiff {
             if(songs==null)return -1;
             string prefix=(folder??"").TrimEnd('\\');
             if(prefix.Length>0)prefix+='\\';
-            var matches=new List<LibrarySearchSong>();
-            foreach(var song in songs) {
-                if(song==null||song.Filename==null||!song.Filename.StartsWith("hst:",StringComparison.Ordinal))continue;
-                string path=song.Filename.Substring(4);
-                if(prefix.Length>0&&!path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
-                matches.Add(song);
-            }
-            if(matches.Count==0)return 0;
-            var paths=new List<string>(matches.Count);
-            foreach(var song in matches)paths.Add(song.Filename);
-            ulong signature=PickerShuffle.Signature(paths);
-            string chosenPath;
+            LibrarySearchSong[] matches;ulong signature;LibrarySearchSong chosen=null;
             lock(gate){
+                if(!session.RollSignatures.TryGetValue(prefix,out signature)){
+                    var candidates=new List<LibrarySearchSong>();
+                    foreach(var song in songs) {
+                        if(song==null||song.Filename==null||!song.Filename.StartsWith("hst:",StringComparison.Ordinal))continue;
+                        string path=song.Filename.Substring(4);
+                        if(prefix.Length>0&&!path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+                        candidates.Add(song);
+                    }
+                    matches=candidates.ToArray();session.RollMatches[prefix]=matches;
+                    var paths=new List<string>(matches.Length);foreach(var song in matches)paths.Add(song.Filename);
+                    signature=PickerShuffle.Signature(paths);session.RollSignatures[prefix]=signature;
+                }else matches=session.RollMatches[prefix];
+                if(matches.Length==0)return 0;
                 if(shuffleBag.Count==0||shuffleBagPosition>=shuffleBag.Count
                     ||!string.Equals(shuffleBagPrefix,prefix,StringComparison.OrdinalIgnoreCase)
                     ||shuffleBagSignature!=signature){
+                    var paths=new List<string>(matches.Length);foreach(var song in matches)paths.Add(song.Filename);
                     PickerShuffle.Refill(shuffleBag,paths,random,lastRandomPath);
                     shuffleBagPosition=0;shuffleBagPrefix=prefix;shuffleBagSignature=signature;
                 }
                 if(shuffleBag.Count==0)return 0;
-                chosenPath=shuffleBag[shuffleBagPosition++];
+                string chosenPath=shuffleBag[shuffleBagPosition++];
+                for(int i=0;i<matches.Length;i++)if(string.Equals(matches[i].Filename,chosenPath,StringComparison.OrdinalIgnoreCase)){chosen=matches[i];break;}
+                if(chosen==null)chosen=matches[0];
             }
-            LibrarySearchSong chosen=null;
-            for(int i=0;i<matches.Count;i++)if(string.Equals(matches[i].Filename,chosenPath,StringComparison.OrdinalIgnoreCase)){chosen=matches[i];break;}
-            if(chosen==null)chosen=matches[0];
             int result=SelectSong(session,chosen);
-            if(result==1)NativeReelBridge.Log("Picker random roll: candidates="+matches.Count+" path="+chosen.Filename.Substring(4));
+            if(result==1)NativeReelBridge.Log("Picker random roll: candidates="+matches.Length+" path="+chosen.Filename.Substring(4));
             return result;
         }
         private static int Dispatch(int operation,IntPtr menu,IntPtr text,int argument) {

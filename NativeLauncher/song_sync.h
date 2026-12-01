@@ -69,12 +69,11 @@ static BOOL song_hash(const char *filename,char hex[65]) {
     BOOL cacheable=GetFileInformationByHandle(file,&identity)&&song_path_key(name,key);
     if(cacheable&&song_hash_cached(key,&identity,hex)){CloseHandle(file);return TRUE;}
     song_hash_reads++;
-    HCRYPTPROV provider=0;HCRYPTHASH hash=0;BOOL ok=FALSE;
+    HCRYPTHASH hash=0;BOOL ok=FALSE;
     BYTE digest[32],block[65536];DWORD count=0,size=sizeof(digest);
     LARGE_INTEGER before_size,after_size;FILETIME before_time,after_time;
     if(GetFileSizeEx(file,&before_size)&&GetFileTime(file,NULL,NULL,&before_time)
-       &&CryptAcquireContextW(&provider,NULL,NULL,PROV_RSA_AES,CRYPT_VERIFYCONTEXT)
-       &&CryptCreateHash(provider,CALG_SHA_256,0,0,&hash)){
+       &&song_crypto_ready()&&CryptCreateHash(song_crypto_provider,CALG_SHA_256,0,0,&hash)){
         BOOL reading=TRUE;
         for(;;){
             if(!ReadFile(file,block,sizeof(block),&count,NULL)){reading=FALSE;break;}
@@ -88,7 +87,7 @@ static BOOL song_hash(const char *filename,char hex[65]) {
             ok=TRUE;
         }
     }
-    if(hash)CryptDestroyHash(hash);if(provider)CryptReleaseContext(provider,0);
+    if(hash)CryptDestroyHash(hash);
     if(ok&&cacheable)song_hash_store(key,&identity,hex);
     CloseHandle(file);return ok;
 }
@@ -301,6 +300,7 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     song_append(&body,"]}");valid=valid&&cursor==end&&!body.failed;
     free(cache);
     song_hash_save();
+    song_crypto_release();
     WCHAR timing[256];_snwprintf(timing,256,L"Timing: song hashing %llu ms; reused=%u read=%u",(unsigned long long)(GetTickCount64()-sync_started),song_hash_hits,song_hash_reads);log_message(timing);
     if(valid&&registered){
         /* Keep one WinHTTP session through probe and registration, allowing
@@ -328,5 +328,5 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     }else if(!valid)log_message(L"Song identity sync: unsupported or malformed cache; no registration sent.");
     free(body.data);
     _snwprintf(timing,256,L"Timing: song sync total %llu ms",(unsigned long long)(GetTickCount64()-sync_started));log_message(timing);
-    free(song_hash_entries);song_hash_entries=NULL;song_hash_count=0;
+    free(song_hash_entries);song_hash_entries=NULL;free(song_hash_index);song_hash_index=NULL;song_hash_count=0;
 }

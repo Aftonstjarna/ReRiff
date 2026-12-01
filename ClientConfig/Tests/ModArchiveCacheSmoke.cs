@@ -11,8 +11,9 @@ class ModCacheSmoke {
         Asset(root,".disabled/ignored","hidden.txt","disabled");
         var initial=ModArchiveCache.Prepare(root,1);Check(initial.Count==2,"two mods");
         Check(Path.GetDirectoryName(initial[0].Stem)==Path.Combine(root,"a-first"),"individual cache is in mod");
-        DateTime stamp=File.GetLastWriteTimeUtc(initial[0].Stem+".zip");var warm=ModArchiveCache.Prepare(root,1);
+        DateTime stamp=File.GetLastWriteTimeUtc(initial[0].Stem+".zip");int fast=ModArchiveCache.FastPathReuses;var warm=ModArchiveCache.Prepare(root,1);
         Check(initial[0].Stem==warm[0].Stem&&stamp==File.GetLastWriteTimeUtc(warm[0].Stem+".zip"),"reuse without rewrite");
+        Check(ModArchiveCache.FastPathReuses>fast,"second prepare reuses cache via stat fast path");
         // Only slot 31 available. Merged output MUST be directly under mods root.
         var merged=ModArchiveCache.Prepare(root,0x7fffffffu);Check(merged.Count==1&&merged[0].Id==31,"reserve numbered slots");
         Check(Path.GetDirectoryName(merged[0].Stem)==root,"root-level merged cache");
@@ -44,6 +45,20 @@ class ModCacheSmoke {
         Check(ModArchiveCache.Prepare(root,1)[1].Stem==repaired[1].Stem,"repaired cache reused");
         string last=Path.Combine(root,"z-last"),disabled=Path.Combine(root,".disabled","z-last");Directory.Move(last,disabled);
         var off=ModArchiveCache.Prepare(root,0x7fffffffu);Check(off[0].Stem!=merged[0].Stem,"disabling invalidates merge");Directory.Move(disabled,last);
-        Console.WriteLine("PASS cache reuse, root merge, invalidation, mixed archives, slot budget, disabled mods, invalid paths, corruption");
+        // Fast-path stat sidecar: reuse on unchanged inputs, rebuild on any
+        // loose-file size/mtime change or on a touched/corrupted archive.
+        string fastRoot=Path.Combine(Path.GetDirectoryName(root),"fastpath-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(fastRoot);
+        try {
+            Asset(fastRoot,"fp","one.txt","one");
+            var first=ModArchiveCache.Prepare(fastRoot,1);Check(first.Count==1,"fast path initial build");
+            int hits=ModArchiveCache.FastPathReuses;var second=ModArchiveCache.Prepare(fastRoot,1);
+            Check(second[0].Stem==first[0].Stem&&ModArchiveCache.FastPathReuses>hits,"fast path stat reuse");
+            Asset(fastRoot,"fp","one.txt","resized");Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem!=first[0].Stem,"loose size/mtime change rebuilds");
+            string rebuilt=ModArchiveCache.Prepare(fastRoot,1)[0].Stem;
+            File.AppendAllText(rebuilt+".zip","bad");Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem!=rebuilt,"corrupt zip size/mtime rebuilds");
+            string fixedStem=ModArchiveCache.Prepare(fastRoot,1)[0].Stem;int hits2=ModArchiveCache.FastPathReuses;
+            Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem==fixedStem&&ModArchiveCache.FastPathReuses>hits2,"repaired cache reused via stat fast path");
+        }finally{Directory.Delete(fastRoot,true);}
+        Console.WriteLine("PASS cache reuse, root merge, invalidation, mixed archives, slot budget, disabled mods, invalid paths, corruption, stat fast path");
     }
 }

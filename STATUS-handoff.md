@@ -8,8 +8,9 @@ move changes.
 ## Identity
 
 - Branch: `codex/stabilization`, based on `origin/reriff/experimental-client` at `b34cd8f`. The security/stability pass lives here; the client worktree remains `codex/experimental-livery-merge`.
-- Client code head: latest commit on this branch. `1.5.0-beta.9` is published;
-  the post-beta occluder fixes are dev builds until the next beta.
+- Client code head: latest commit on this branch. `1.5.0-beta.10` is published,
+  carrying the exact-OBB occluder, update window, launcher hardening and the
+  Wave 1/2 optimization pass; the stable 1.4.10 backport remains deferred.
 - Game: Riff Racer 1.2.8, Steam app `351990`.
 - `Game.exe` SHA-256: `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`.
 - Installed native `ReRiff.Notify.dll`: `1001e737a6dad81a2ef946f190c4a848e40f42ec389462fce4fdd1fca85cdd92` (dev whole-arch culling; earlier dev builds and beta.9 official `0b75f45e...` backed up in `.bak/versions`).
@@ -54,6 +55,20 @@ launch and load, track generation, mod/font initialization, music search/index
 latency, caches and release payload size. Record medians in `MODLOG.md` and this
 file. Resolve or explicitly accept any regression over 10%.
 
+Wave 1 of the pre-stable native pass is implemented and unit-tested: the
+launcher polls INI metadata before re-hashing content, song sync reuses one
+CSP provider and an O(1) hash index, `readable()` uses a per-frame MRU cache
+on the frame thread, and the road-chunk splitter buckets triangles in two
+linear passes. Cold/warm timings still need to be measured and recorded.
+
+Wave 2 of the pre-stable pass targets the managed `ClientConfig/` helpers: the
+mod archive cache reuses a stat-gated sidecar instead of re-hashing the output
+`.dat`/`.zip` on every launch, the picker search snapshot no longer re-walks
+the whole library on every open just because the SFTP-mounted `AftonRemote`
+folder has ~40 permanently-unreadable subfolders, and singleplayer class
+queries reuse a per-class cache instead of re-parsing every object per request.
+Cold/warm timings on a large library still need to be measured and recorded.
+
 ## Progression defaults
 
 The client default balance now matches the packaged server: interval discounts,
@@ -81,6 +96,12 @@ the interval policy as the default rather than a custom example.
   Migrate old `none` bindings.
 - Make `readable()` walk multiple committed regions so a valid range crossing a
   page boundary is accepted.
+- Cache those verified `readable()` ranges only within a culling frame and only
+  on the thread that reset the cache; reset at the start of every
+  `race_culling_frame()` so an unmapped page is never trusted across frames.
+- Bucket road-chunk triangles with two linear passes over the triangle list.
+  The chunk extension is narrower than two strides, so a triangle belongs to at
+  most two adjacent chunks; do not reintroduce the per-chunk full scan.
 - Treat `mods/` and mod packages as read-only. Send export or collision changes
   to RiffRacer-Customs.
 
@@ -105,6 +126,8 @@ the interval policy as the default rather than a custom example.
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Boost pickups with tall cars | 2 | Trigger uses the fitted hull; PATTY's 5.26 m hull misses the gate | Waiting on the Customs collision-height change |
 | Cross-region `readable()` | 2 | Windows-only progression test passes under Wine | None |
+| Pre-stable native optimization (wave 1) | 2 | Launcher/setup/updater and client DLL build with Zig 0.14.1 `-Wall -Wextra -Werror`; 6 launcher and 7 client native regressions pass under Wine 11.0; INI polling is metadata-gated, song hashes share one CSP provider with an O(1) index, `readable()` caches committed ranges per frame, and road chunks bucket triangles in two linear passes | Cold/warm timing on a large library and a driving replay not yet run |
+| Pre-stable managed optimization (wave 2) | 2 | `ClientConfig.csproj`, `ModArchiveCacheSmoke`, `PickerSearchSmoke` and `PickerSearchBridgeSmoke` build; `ModArchiveCacheSmoke` (stat fast path), `PickerSearchSmoke` (239 assertions) and a raw-HTTP singleplayer cache check pass; picker snapshot treats stable unreadable folders as fresh, shuffle roll caches its signature, singleplayer caches classes | Cold/warm timing on a large library not yet measured |
 | Progression defaults | 2 | Client default interval 20/5/0.05/50; server `balance.json` already matched; `ProgressionLevelsSmoke`, `ProgressionRewardsSmoke` and 15 `test_balance.py` cases pass; installed `ff2e73d...` | Existing local INI already matches; no playtest needed for the default |
 
 QA levels are defined in `AGENTS.md`. A level-1 or level-2 pass does not close a

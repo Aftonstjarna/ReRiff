@@ -1,3 +1,31 @@
+# ReRiff 1.5.0-beta.10 — Occluder bounds, update window and performance pass
+
+## In-game summary
+
+- Exact 3D model bounds hide buildings crossing the road without pop-in.
+- Playable road surface no longer culls under or ahead of the car.
+- New popout Updates window shows channel, status and release notes.
+- Unattended updates stay off when opening the launcher window.
+- Launcher quoting, staging, UI threading and HTTPS redirects hardened.
+- Faster song sync, mod cache reuse, music search and frame checks.
+- Server admin adds browser password and loopback bypass toggle.
+
+## Full release notes
+
+- Test building occluders against exact 3D model bounds. `elGraphicsDevice::getModelExtents` (vtable +64, RVA `0x80d408`), the exact call `gaTrackStrip` uses at spawn time, supplies each model's `(size, center)`, cached by token. Building visuals (types 8, 9, 11, 12, 13) are tested as a 3D oriented bounding box (visual world matrix at `+40` plus model center/extents, expanded by the 6 m road half-width and vertical clearance) against the road polyline. The origin-only screen corridor is dropped, so a wide off-centre building hides only when its mesh crosses the road while roadside buildings stay visible without side pop-in (QA Level 4, verified live on Gackt - Vanilla).
+- Locate the occluder road block from 3D chunk positions. `race_occluder_locate_block` matches 3D distance to captured road samples plus forward-tangent alignment instead of the drifted `distance / average_block_distance` estimate, which ran ~300+ blocks (~430 m) ahead of the car on Vanilla and left the mid-track pink building unhidden. The behind-car window narrows back to `block - 24` now that `occluder_block` tracks the car.
+- Hide chunk rails with the road mesh. `race_culling_force_custom(strip,false)` hid the custom road mesh but returned before hiding the strip's +268/+300 rail/sign visuals, so a culled crossing loop still appeared as a ring of neon rails. Those visuals are now hidden (and re-shown) together with the custom mesh.
+- Reject zero-padding road samples from the occluder polyline. Non-finite and all-zero chunk samples are skipped in both the normal window and the finish fallback, so a captured `(0,0,0)` padding vertex no longer drags the polyline back to the world origin and breaks the building hit test.
+- Keep occluders hidden while the car is inside them and stop culling the playable road. The polyline spans 160 blocks behind to 80 ahead, and foreign-road chunk hiding is gated behind `[graphics] hide_foreign_road` (default `false`), never applying inside the +/-160-block player window, so the surface under and ahead of the car cannot disappear.
+- Add a Customs-style popout Updates window (`update_dialog.h`): a modal, owned 484x454 panel with a channel/status line, progress bar, read-only release-notes box and `Check now` / `Install` / `Close` actions, backed by a two-phase `auto_update.h` split. Startup auto-update is gated by `should_auto_check_on_startup`, so opening the launcher window never checks; only an unattended skipped launch with opt-in auto-update does.
+- Harden the launcher (WP3): shared bounded `CommandLineToArgvW`-compatible quoting in `command_line.h`; worker-thread UI updates marshaled onto the UI thread through `WM_STATUS`/`WM_PROMPT`; TOCTOU-safe private staging in `staging_temp.h` with `updater.c` re-verifying its handoff files; and an `https_url.h` host allowlist with `INTERNET_FLAG_NO_AUTO_REDIRECT` plus a bounded, re-validated redirect loop (GitHub and python.org hosts only).
+- Wave 1 native optimizations: the launcher polls INI metadata (size/mtime) before re-hashing content; song sync acquires one `HCRYPTPROV` per pass with an O(1) 32K-slot hash index; `readable()` keeps a per-frame MRU cache of committed ranges; and the road-chunk splitter buckets triangles in two linear passes instead of a per-chunk scan.
+- Wave 2 managed optimizations: `ModArchiveCache` reuses a `.stat` sidecar fast path instead of re-hashing archives on every launch; the picker snapshot separates `UnreadableFolders` (stable) from `LimitReached` (still retried) so an unchanged library reuses its index; the shuffle roll caches candidates and their `PickerShuffle.Signature`; and `Singleplayer.All(cls)` caches per-class objects with mtime/count re-validation.
+- Keep opt-in `SectionTrace`/`TempoTrace` capture on its own branch, off by default. The diagnostics stay out of the shipped client, and the dev install script refuses to overwrite the diagnostic helper without `--component notify` or `--force`.
+- Add container admin Basic authentication. `RERIFF_ADMIN_USER`/`RERIFF_ADMIN_PASSWORD` let a browser open `/admin` off loopback, and `RERIFF_ADMIN_LOCAL_BYPASS` (default `1`) requires credentials even from loopback when set to `0`.
+- Harden the CI and Docker supply chain: every external action pinned to a verified commit SHA, Node 20 actions upgraded to Node 24 majors, container publish split from tests so pull requests never get `packages: write`, Docker base images digest-pinned, and dependabot weekly updates for actions/pip/docker.
+- Validation: release-metadata and client-update tests pass locally; Wave 1/2 client checks, Wave 1 launcher checks and the WP5 container run are all green before the cut.
+
 # ReRiff 1.5.0-beta.9 — Security and stability pass
 
 ## In-game summary

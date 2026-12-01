@@ -1,3 +1,110 @@
+## 2026-11-30 - Cut 1.5.0-beta.10 experimental client and server beta
+
+- Bump `VERSION` to `1.5.0-beta.10` and add the release notes: exact 3D model
+  OBB occluders plus the 3D chunk locator, rail hiding and zero-sample
+  filtering; the popout update window and startup auto-update gating; WP3
+  launcher hardening; Wave 1/2 optimizations; and container admin Basic auth
+  with the loopback bypass toggle.
+- Pre-release CI verified green: client checks `46577280801` (Wave 2, head
+  `ed6cebf`), `46573652099` (Wave 1), launcher checks `46573651948` (Wave 1)
+  and container `46570197153` (WP5) all completed successfully.
+- Sync `codex/server-security` with `codex/stabilization` so the
+  `:experimental` container image reports the same `VERSION`.
+- Checks: release-metadata and client-update tests pass locally; `git diff
+  --check` clean.
+- QA level: 1 (release cut and metadata).
+
+## 2026-11-30 - Stop picker search rebuild storm and cache singleplayer classes
+
+- `ClientConfig/LibrarySearchScan.cs`: `LibrarySearchSnapshot` now separates a
+  hit cap (`LimitReached`, still always retried) from inaccessible folders
+  (`UnreadableFolders`, a stable condition). A snapshot with permanently
+  unreadable folders no longer reports `reason=partial`, so an unchanged
+  library reuses its built index instead of re-walking all 14,011 tracks on
+  every picker open; catalogue changes and the 10-minute age window still
+  refresh it. The live log showed 40 permanently-unreadable folders —
+  L'Arc-en-Ciel album folders under the SFTP-mounted `AftonRemote` music root
+  that Wine/Proton cannot enumerate — which is what forced every launch to
+  re-scan the whole library.
+- `ClientConfig/NativePickerSearch.cs`: the shuffle roll now caches each
+  folder's filtered candidates and their `PickerShuffle.Signature` on the
+  session instead of re-filtering every song and re-hashing every path on
+  every roll (`RollMatches`/`RollSignatures`); the shuffle bag, refill and
+  last-track exclusion semantics are unchanged.
+- `ClientConfig/Singleplayer.cs`: `All(cls)` caches deserialized objects per
+  class and returns deep copies so `RefreshFiles`, login and update mutations
+  never corrupt the cache. Entries are invalidated on `Save`/`DELETE` and
+  re-verified against the class directory's mtime and `.json` count, so files
+  written directly into the storage folder are still discovered.
+- `ClientConfig/Tests/PickerSearchSmoke.cs`: asserts stable unreadable folders
+  no longer force a rescan while a hit cap still does.
+- Checks: `ClientConfig.csproj`, `ModArchiveCacheSmoke`, `PickerSearchSmoke`
+  and `PickerSearchBridgeSmoke` build against the .NET Framework references;
+  `ModArchiveCacheSmoke` and `PickerSearchSmoke` pass (239 assertions), and a
+  raw-HTTP singleplayer cache check (reuse, PUT/DELETE invalidation, external
+  write discovery, mutation isolation) passes under Mono.
+- QA level: 2.
+
+## 2026-11-30 - Stat fast path for mod archive cache reuse
+
+- `ClientConfig/ModArchiveCache.cs`: `Cache()` now reuses an existing
+  `.reriff-*` archive pair through a sidecar `.stat` recording the produced
+  `.dat`/`.zip` length and last-write ticks, instead of re-hashing both
+  archives on every launch. Loose-file SHA-256 content hashing is retained: it
+  is the cache's content address and the only way to catch a
+  same-size/same-mtime in-place edit (asserted by `ModArchiveCacheSmoke`). Any
+  missing/corrupt sidecar or stat mismatch falls back to the existing receipt
+  content check, and the sidecar is written atomically after the receipt.
+- `ClientConfig/Tests/ModArchiveCacheSmoke.cs`: asserts the second prepare
+  reuses the cache through the stat fast path (`FastPathReuses`), a loose-file
+  size/mtime change rebuilds, and a corrupted archive rebuilds then reuses
+  through the fast path again.
+- Checks: `ClientConfig.csproj` and `ModArchiveCacheSmoke.csproj` build against
+  the .NET Framework 4.5 references; `ModArchiveCacheSmoke` passes (all
+  existing assertions plus the new fast-path assertions).
+- QA level: 2.
+
+## 2026-11-30 - Cache readable() per frame and bucket road-chunk triangles
+
+- `ExperimentalMenu/engine_menu.c`: `readable()` keeps a 16-entry MRU cache of
+  verified committed `[base, end)` ranges. It is used only on the thread that
+  called `readable_cache_reset()` (the culling frame thread) and
+  `race_culling_frame()` resets it every frame, so pages unmapped by the game
+  are re-verified. Spans crossing two adjacent regions still walk each region.
+- `ExperimentalMenu/race_culling.h`: `race_culling_road_chunks_split` computes
+  the chunk extents once, then counts and buckets triangles in two linear
+  passes using `min`/`max` index arithmetic (a triangle fits at most two
+  adjacent chunks) instead of scanning every triangle for every chunk. Vertex
+  ranges, triangle order, reversed backfaces, samples and logs are unchanged.
+- `ExperimentalMenu/test_prop_retention.c`: covers cross-region `readable()`,
+  cache reset, main-thread-only cache use, exhaustive chunk-span equivalence
+  and bucketed triangle lists against the old per-chunk scan.
+- Checks: client DLL builds with Zig 0.14.1 (`-Wall -Wextra -Werror`);
+  `test_prop_retention`, `test_track_pool`, `test_retention_trim`,
+  `test_customs_unlocks`, `test_cjk_direct`, `test_menu` and
+  `test_progression_probe` pass under Wine 11.0.
+- QA level: 2.
+
+## 2026-11-30 - Cut launcher INI polling and song-sync hashing overhead
+
+- `NativeLauncher/launcher.c`: `read_settings_signature` now checks
+  `GetFileAttributesExW` metadata (existence, size, last-write time) for
+  `server.ini`, `client.ini` and `singleplayer.ini` on every 500 ms tick and
+  only runs the FNV content pass when that tuple changes, on the first poll or
+  after `save()` forces a re-read. Atomic replacements and live edits still
+  reload exactly as `test_menu_persistence` expects.
+- `NativeLauncher/song_hash_cache.h` + `song_sync.h`: one `HCRYPTPROV` is
+  acquired per song-sync pass and reused by `song_path_key`/`song_hash`
+  instead of acquire/release per file, and `song_hash_cached`/`song_hash_store`
+  use a 32K-slot open-addressed index built on load (updated on insert/evict)
+  instead of scanning up to 10,000 entries. The sidecar header, record layout,
+  expiry and file-metadata checks are unchanged.
+- Checks: launcher/setup/updater build with Zig 0.14.1
+  (`-Wall -Wextra -Werror`); `test_song_cache`, `test_performance_cache`,
+  `test_menu_persistence`, `test_auto_preferences`, `test_update_dialog` and
+  `test_steam_arguments` pass under Wine 11.0.
+- QA level: 2.
+
 ## 2026-11-30 - Expand CI test discovery with self-contained tests
 
 - Verify every candidate test locally, then wire the passing ones into CI:
