@@ -14,17 +14,19 @@
 #define RERIFF_VERSION "development"
 #endif
 #define CAP 32768
+#include "command_line.h"
 #include "python_runtime.h"
 #include "branding.h"
 
 static HWND setup_window, path_edit, status_text, progress_bar, install_button;
 static HWND options[5],checkbox_tooltips;
-static BOOL installing=FALSE, completed=FALSE;
+static BOOL installing=FALSE, completed=FALSE, python_consent=FALSE;
 static WCHAR setup_arguments[CAP], selected_game[CAP];
 static int WINAPI setup_prompt(HWND owner,LPCWSTR text,LPCWSTR title,UINT flags){
     (void)owner;(void)title;
-    if((flags&MB_YESNO)==MB_YESNO)return SendMessageW(options[3],BM_GETCHECK,0,0)==BST_CHECKED?IDYES:IDNO; /* Consent was collected before starting. */
-    SetWindowTextW(status_text,text);return IDOK;
+    if((flags&MB_YESNO)==MB_YESNO)return python_consent?IDYES:IDNO; /* Consent was collected on the UI thread before starting. */
+    if(setup_window)PostMessageW(setup_window,WM_APP+3,0,(LPARAM)text); /* Static literal; the UI thread owns status_text. */
+    return IDOK;
 }
 static int install(LPWSTR arguments) {
     WCHAR root[CAP],command[CAP],game[CAP]=L"",log[CAP];
@@ -47,8 +49,12 @@ static int install(LPWSTR arguments) {
     /* The full command line is parsed above; forward only its option tail. */
     if(*arguments==L'"'){arguments++;while(*arguments&&*arguments!=L'"')arguments++;if(*arguments)arguments++;}
     else while(*arguments&&*arguments!=L' '&&*arguments!=L'\t')arguments++;
-    _snwprintf(command,CAP,L"\"%ls\\localserver\\windows-python\\python.exe\" -X utf8 -c \"%ls\" \"%ls\" \"%ls\\installer.py\" --platform windows %ls",game,bootstrap,root,root,arguments);
-    command[CAP-1]=0;
+    WCHAR python[CAP],installer[CAP];
+    _snwprintf(python,CAP,L"%ls\\localserver\\windows-python\\python.exe",game);python[CAP-1]=0;
+    _snwprintf(installer,CAP,L"%ls\\installer.py",root);installer[CAP-1]=0;
+    size_t used=0;command[0]=0;
+    const WCHAR *tokens[]={python,L"-X",L"utf8",L"-c",bootstrap,root,installer,L"--platform",L"windows"};
+    if(!rr_cmd_append_args(command,CAP,&used,tokens,9)||!rr_cmd_append_tail(command,CAP,&used,arguments))return 1;
     _snwprintf(log,CAP,L"%ls\\logs",*game?game:root);log[CAP-1]=0;BOOL save_log=logging&&rr_log_selected(game,L"installer");if(save_log)CreateDirectoryW(log,NULL);
     _snwprintf(log,CAP,L"%ls\\logs\\installer.log",*game?game:root);log[CAP-1]=0;
     SECURITY_ATTRIBUTES security={sizeof(security),NULL,TRUE};
@@ -110,10 +116,13 @@ static LRESULT CALLBACK setup_proc(HWND window,UINT message,WPARAM wparam,LPARAM
             WCHAR runtime[CAP];_snwprintf(runtime,CAP,L"%ls\\localserver\\windows-python",selected_game);
             if(!private_python_ready(runtime)&&SendMessageW(options[3],BM_GETCHECK,0,0)!=BST_CHECKED){
                 SetWindowTextW(status_text,L"Private Python is required. Check its download option to continue.");break;}
-            _snwprintf(setup_arguments,CAP,L"setup --game-dir \"%ls\" %ls %ls %ls",selected_game,
+            const WCHAR *setup_tokens[]={L"setup",L"--game-dir",selected_game,
                 SendMessageW(options[0],BM_GETCHECK,0,0)==BST_CHECKED?L"--cjk":L"--no-cjk",
                 SendMessageW(options[1],BM_GETCHECK,0,0)==BST_CHECKED?L"--latin":L"--no-latin",
-                SendMessageW(options[2],BM_GETCHECK,0,0)==BST_CHECKED?L"--logging":L"--no-logging");
+                SendMessageW(options[2],BM_GETCHECK,0,0)==BST_CHECKED?L"--logging":L"--no-logging"};
+            if(!rr_cmd_build(setup_arguments,CAP,setup_tokens,6)){
+                SetWindowTextW(status_text,L"The installation command is too long. Choose a shorter game path.");break;}
+            python_consent=SendMessageW(options[3],BM_GETCHECK,0,0)==BST_CHECKED; /* Snapshot on the UI thread; the worker only reads this copy. */
             installing=TRUE;EnableWindow(path_edit,FALSE);EnableWindow(GetDlgItem(window,10),FALSE);EnableWindow(install_button,FALSE);
             for(int i=0;i<5;i++)EnableWindow(options[i],FALSE);
             SetWindowLongPtrW(progress_bar,GWL_STYLE,GetWindowLongPtrW(progress_bar,GWL_STYLE)|PBS_MARQUEE);
@@ -124,6 +133,8 @@ static LRESULT CALLBACK setup_proc(HWND window,UINT message,WPARAM wparam,LPARAM
         }break;
     case WM_APP+1:
         SetWindowTextW(status_text,wparam?L"Installing ReRiff and selected language packs. Please wait...":L"Checking, downloading and verifying private Python. Please wait...");break;
+    case WM_APP+3:
+        SetWindowTextW(status_text,(const WCHAR *)lparam);break;
     case WM_APP+2:
         installing=FALSE;completed=!wparam;SendMessageW(progress_bar,PBM_SETMARQUEE,FALSE,0);
         SetWindowLongPtrW(progress_bar,GWL_STYLE,GetWindowLongPtrW(progress_bar,GWL_STYLE)&~PBS_MARQUEE);

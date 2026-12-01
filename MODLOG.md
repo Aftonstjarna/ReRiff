@@ -1,3 +1,202 @@
+## 2026-11-30 - Expand CI test discovery with self-contained tests
+
+- Verify every candidate test locally, then wire the passing ones into CI:
+  - `launcher-checks.yml` gains the three native launcher regressions
+    `test_update_details`, `test_update_download_errors` and `test_python_runtime`
+    (compiled `-Wall -Wextra -Werror`, all pass under Wine 11.0).
+  - `client-checks.yml` gains three native client regressions
+    `test_customs_unlocks`, `test_cjk_direct` and `test_menu` plus four stdlib
+    Python suites (`scripts/test_inspect_game_state.py`,
+    `scripts/test_loose_mod_package.py`, `scripts/test_native_archive.py` and
+    `packaging/test_logging_policy.py`), with path filters for the new suites
+    and the modules they import.
+  - `container.yml` runs `scripts/test_server_routing.py` and
+    `packaging/test_logging_policy.py` inside the built image, with path
+    filters for `scripts/server_routing.py` and `packaging/logging_policy.py`.
+- `ExperimentalMenu/test_sign_strips.c` is intentionally left out: it exercises
+  the ahead-sign side strips disabled in `8069617` ("Leave score-zone scrolling
+  rails vanilla"), so its `ctor_calls==4` assertion fails and it no longer
+  reflects shipped behavior.
+- Checks: the 7 native regressions and 5 Python suites all pass locally
+  (Zig 0.14.1 → Wine 11.0, Python 3.12); `yaml.safe_load` and actionlint pass
+  with zero errors; `git diff --check` clean.
+- QA level: 1 (CI test discovery).
+
+## 2026-11-30 - Pin container base images and harden pip installs
+
+- Pin the `Dockerfile` base images to verified manifest-list digests:
+  `gcc:14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15`
+  and `python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3`
+  (both confirmed with `skopeo inspect --raw` against docker.io).
+- Add `--no-cache-dir` to every inline `python -m pip install` in the workflows
+  (keeping the pinned `Pillow==13.0.0` and `-r .../requirements.txt` versions).
+- Port the Windows package balance-file requirement: `Progression/balance.py`
+  and `Progression/balance.json` are now required by `windows_package.install()`
+  and asserted in `LinuxRuntime/test_windows_package.py`, matching the
+  `codex/experimental-client` change.
+- Checks: `python -m unittest discover -s LinuxRuntime -p 'test_*.py' -v` passes
+  (13 tests, 1 Windows-only skip); `yaml.safe_load` + actionlint pass; `git diff
+  --check` clean.
+- QA level: 1 (build inputs and the Windows package contract).
+
+## 2026-11-30 - Pin CI actions to commit SHAs and split container publishing
+
+- Pin every external GitHub Action to its verified 40-char commit SHA across all
+  `.github/workflows/*.yml`: checkout v6, setup-python v6, setup-dotnet v5,
+  cache v6, upload-artifact v7, download-artifact v8, setup-buildx-action v4,
+  build-push-action v7, metadata-action v6, login-action v4. Upgrade the three
+  Node 20 actions to their Node 24 majors (cache v4→v6, upload-artifact v4→v7,
+  download-artifact v4→v8); each SHA verified with
+  `gh api repos/<owner>/<repo>/commits/<sha> --jq .sha` before writing.
+- Add `persist-credentials: false` to every `actions/checkout` step that lacked
+  it, add `concurrency` to `documentation.yml`, and split `container.yml`'s
+  single job into `test` (permissions `contents: read`; builds
+  `reriff-server:ci` and runs the Compose/unit/smoke/multiplayer/recreation
+  suites; outputs `publish`/`name`) and `publish` (`needs: test`, runs only when
+  `publish == 'true'`, holds `packages: write`, logs in to GHCR and pushes with
+  the warm GHA buildx cache). Pull requests never receive `packages: write`.
+- Add `.github/dependabot.yml` for weekly `github-actions`, `pip` (`/docker`,
+  `/packaging`) and `docker` (`/`) updates.
+- Checks: `python3` `yaml.safe_load` and `/tmp/opencode/actionlint
+  .github/workflows/*.yml` both pass with zero errors; `git diff --check` clean.
+- QA level: 0 (CI configuration only).
+
+## 2026-11-30 - Add popout update window and gate startup auto-update
+
+- Split `NativeLauncher/auto_update.h` into a two-phase API while preserving
+  the combined `check_updates()` wrapper for the skipped-launcher unattended
+  worker and `test_update_download.c`. `check_available_update()` fetches the
+  GitHub release list, `release.json` and the optional `RELEASE-NOTES.md` asset
+  (bounded to 64 KiB, UTF-8→UTF-16 with `\r\n` normalization, silent fallback
+  when missing), checks `release_needs_install(...)` and fills an
+  `UpdateCandidate` without downloading the package. `install_available_update()`
+  downloads/verifies `SHA256SUMS` and the package, runs preflight, stops the
+  server, writes `apply-command.txt`, copies `ReRiff-Updater.exe` and hands off.
+- Add `NativeLauncher/update_dialog.h`: a modal/owned popout update window
+  matching Riff Racer Customs' panel (484×454 client, `WS_CAPTION|WS_SYSMENU`,
+  centered on the launcher, `COLOR_BTNFACE`, Segoe UI −16, 12 px padding, 8 px
+  spacing). It shows the installed version, a Stable/Beta channel selector
+  synced with the launcher's experimental checkbox, an "Auto-update when
+  skipped" checkbox synced with `[launcher] auto_update_on_skip`, a status
+  line, a marquee/determinate progress bar, a read-only release-notes box, and
+  `Check now` / `Install <version>` / `Close` actions. The dialog checks on
+  open without auto-installing; worker threads only ever update controls
+  through `PostMessageW` (the shared status/progress sinks are redirected to
+  the dialog while it is open).
+- Relabel the launcher `UPDATE` button (ID 110) to "Updates…" and open the
+  popout dialog instead of the old one-shot check; keep control IDs 101..119,
+  `experimental_checkbox` (ID 111) and `update_details.h` intact.
+- Add `should_auto_check_on_startup()` and use it in `wWinMain`, so an update
+  check runs only for an unattended skipped launch with opt-in auto-update —
+  opening the launcher GUI (even with `--show-launcher` or
+  `auto_update_on_skip=true`) never checks. Extend `test_auto_preferences.c`
+  with all six gating combinations and add `test_update_dialog.c` covering
+  dialog creation, channel/auto-update sync, button state transitions, the
+  release-notes box and Close cancellation.
+- Add `test_auto_preferences.c`, `test_steam_arguments.c` and
+  `test_update_dialog.c` to the native regression list in
+  `.github/workflows/launcher-checks.yml`.
+- Tests: `test_release_channel`, `test_channel`, `test_languages`,
+  `test_logging`, `test_menu_persistence`, `test_update_progress`,
+  `test_performance_cache`, `test_log_timestamps`, `test_song_cache`,
+  `test_auto_preferences`, `test_steam_arguments`, `test_update_details`,
+  `test_update_download_errors`, `test_python_runtime`, `test_update_dialog`
+  and `test_controls` (against the built launcher) pass under Wine; launcher,
+  setup and updater build with `-Wall -Wextra -Werror`. Live install not run.
+- QA level: 2.
+
+## 2026-11-30 - Validate HTTPS redirects against a host allowlist
+
+- Add `NativeLauncher/https_url.h` with a shared HTTPS URL parser and host
+  allowlist (`rr_url_check`): a case-insensitive `https://` scheme, host parsed
+  up to the first `/`, `:`, `?` or `#`, with embedded userinfo (`@`) and control
+  characters rejected. GitHub release downloads allow only `github.com`,
+  `api.github.com`, `objects.githubusercontent.com`,
+  `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`,
+  `codeload.github.com` and `uploads.github.com`; the private Python runtime
+  allows only `www.python.org` and `python.org`.
+- In `update_download` and `python_download`, open with
+  `INTERNET_FLAG_NO_AUTO_REDIRECT` and follow 301/302/303/307/308 in a bounded
+  loop (max five hops), re-validating every `Location` against the allowlist and
+  refusing downgrades, untrusted hosts or missing destinations without touching
+  the destination file.
+- Extend `test_update_download_errors` with a scripted redirect mock covering
+  the non-HTTPS and untrusted-host initial URL, a downgrade to HTTP, a bounce to
+  an untrusted host, an allowed redirect that completes, and a chain over five
+  hops; the remaining error cases use an allowed GitHub URL, and
+  `example.invalid` is asserted as an untrusted host.
+- Tests: `test_update_download_errors`, `test_python_runtime`,
+  `test_update_details`, `test_steam_arguments`, `test_auto_preferences`,
+  `test_update_progress`, `test_stop_server` and `test_linux_server` pass under
+  Wine; launcher, setup and updater build with `-Wall -Wextra -Werror`.
+- QA level: 2.
+
+## 2026-11-30 - Remove temp-file races and centralize private staging directories
+
+- Add `NativeLauncher/staging_temp.h` with TOCTOU-safe helpers shared by the
+  launcher, setup, updater and local-server paths: `rr_staging_root` (a private
+  per-user `%LOCALAPPDATA%\ReRiff\staging` base with a `%TEMP%\ReRiff-staging`
+  fallback), `rr_create_unique_dir` (direct `CreateDirectoryW` of a 128-bit
+  random name — no `GetTempFileNameW` + `DeleteFileW` race), `rr_is_safe_directory`,
+  `rr_is_safe_regular_file` and `rr_remove_tree`. Every helper rejects
+  `FILE_ATTRIBUTE_REPARSE_POINT`; the random ID uses `CryptGenRandom` (with a
+  mixed-entropy fallback for a Wine prefix that is still initializing).
+- Route the update work directory (`check_updates`), the Windows and Linux local
+  server helpers, the language and uninstall actions, `stop_server`'s Wine
+  branch and the private Python stage (`ensure_private_python`) through unique
+  staging directories, each writing its `result.ini`/`result.txt` inside a
+  private directory instead of a deleted shared `%TEMP%` file and cleaning up
+  with `rr_remove_tree` on every exit path.
+- Harden `updater.c`: verify `work` is a real, non-reparse directory and that
+  both `resume-command.txt` and `apply-command.txt` are regular non-reparse
+  files before reading them, so a planted junction cannot redirect the handoff.
+- Fix `test_update_details` cleanup for the routed `client.ini` the config shim
+  writes; extend `test_python_runtime` to assert `rr_create_unique_dir` yields
+  distinct 32-hex names and refuses a missing parent.
+- Tests: `test_python_runtime`, `test_update_details`, `test_stop_server`,
+  `test_linux_server`, `test_steam_arguments`, `test_auto_preferences`,
+  `test_update_progress` and `test_update_download_errors` pass under Wine;
+  launcher, setup and updater build with `-Wall -Wextra -Werror`.
+- QA level: 2.
+
+## 2026-11-30 - Move launcher UI updates off worker threads
+
+- Add `WM_STATUS` and `post_status()` so the update worker posts status text to
+  the UI thread instead of calling `SetWindowTextW` across threads;
+  `procedure()` applies and frees the heap copy.
+- Route `python_runtime_prompt` through a `launcher_prompt` dispatcher: workers
+  with a live window send `WM_PROMPT` and block on the answer, so `MessageBoxW`
+  runs only on the UI thread (or headless with no owner HWND).
+- In setup, snapshot the Private-Python consent checkbox on the UI thread before
+  spawning the install worker, and post the `setup_prompt` status text to the
+  setup window instead of setting it from the worker.
+- Tests: `test_update_progress`, `test_python_runtime`, `test_update_download_errors`,
+  `test_steam_arguments` and `test_auto_preferences` pass under Wine; launcher,
+  setup and updater build with `-Wall -Wextra -Werror`.
+- QA level: 2.
+
+## 2026-11-30 - Share Windows argv quoting and bound every launcher command line
+
+- Add `NativeLauncher/command_line.h` with bounded, `CommandLineToArgvW`-
+  compatible helpers: `rr_cmd_append_char`, `rr_cmd_append_arg`,
+  `rr_cmd_append_args`, `rr_cmd_append_tail` and `rr_cmd_build`. Every argument
+  is quoted and backslashes are doubled before embedded/closing quotes; a
+  truncation returns `FALSE` instead of dropping the closing quote.
+- Route all command-line builders through it with length checks: launcher
+  (`append_game_argument`, `game_command`, `stop_server`), installer (setup
+  `--game-dir` and the Python patcher invocation — a trailing backslash in the
+  game path no longer breaks the quotes), auto-update (`update_command`, updater
+  handoff, `save_auto_resume`), updater relaunch, local server, languages,
+  uninstall and Linux server helpers. `python_ps_literal` is unchanged.
+- Extend `test_steam_arguments` to round-trip trailing backslashes, spaces,
+  embedded quotes, empty arguments, Unicode and buffer-too-small refusal through
+  `CommandLineToArgvW`.
+- Tests: `test_steam_arguments`, `test_auto_preferences`, `test_stop_server` and
+  `test_linux_server` pass under Wine. `test_lastfm` fails on the unchanged
+  Last.fm path under Wine (`advapi32.SystemFunction036` unimplemented), matching
+  the pre-change behavior.
+- QA level: 2.
+
 ## 2026-11-30 - Test building occluders against exact 3D model bounds
 
 - Query `elGraphicsDevice::getModelExtents` (vtable +64, RVA `0x80d408`) — the

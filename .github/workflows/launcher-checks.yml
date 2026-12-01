@@ -66,23 +66,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/cache@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/release-tools
           key: release-tools-${{ runner.os }}-${{ hashFiles('packaging/fetch_release_tools.py') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/pip
           key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ${{ runner.temp }}/zig-global
             ${{ runner.temp }}/zig-local
           key: zig-${{ runner.os }}-${{ hashFiles('ExperimentalMenu/**', 'NativeLauncher/**', 'Shared/**') }}
           restore-keys: zig-${{ runner.os }}-
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
       - name: Verify explicit release metadata and update preflight
@@ -93,7 +95,7 @@ jobs:
         run: python packaging/fetch_release_tools.py --asset zig.tar.xz --directory "$RUNNER_TEMP/release-tools"
       - name: Install artwork build dependency
         run: |
-          python -m pip install Pillow==13.0.0
+          python -m pip install --no-cache-dir Pillow==13.0.0
           python scripts/test_ui_assets.py
       - name: Build launcher independently
         run: >-
@@ -109,7 +111,7 @@ jobs:
       - name: Verify release manifests
         if: inputs.release
         run: python scripts/verify-windows-manifests.py --build-dir build/release-launcher
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: inputs.release
         with:
           name: release-launcher-${{ github.sha }}
@@ -119,7 +121,7 @@ jobs:
         run: |
           export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"
           export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/zig-local"
-          for source in NativeLauncher/test_release_channel.c NativeLauncher/test_channel.c NativeLauncher/test_languages.c NativeLauncher/test_logging.c NativeLauncher/test_menu_persistence.c NativeLauncher/test_update_progress.c NativeLauncher/test_performance_cache.c NativeLauncher/test_log_timestamps.c NativeLauncher/test_song_cache.c; do
+          for source in NativeLauncher/test_release_channel.c NativeLauncher/test_channel.c NativeLauncher/test_languages.c NativeLauncher/test_logging.c NativeLauncher/test_menu_persistence.c NativeLauncher/test_update_progress.c NativeLauncher/test_performance_cache.c NativeLauncher/test_log_timestamps.c NativeLauncher/test_song_cache.c NativeLauncher/test_auto_preferences.c NativeLauncher/test_steam_arguments.c NativeLauncher/test_update_dialog.c NativeLauncher/test_update_details.c NativeLauncher/test_update_download_errors.c NativeLauncher/test_python_runtime.c; do
             name=$(basename "$source" .c)
             "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig" cc \
               -target x86-windows-gnu -O2 -Wall -Wextra -Werror \
@@ -127,7 +129,7 @@ jobs:
               -o "build/launcher-checks/$name.exe" -Wl,--image-base,0x10000000 \
               -lcomctl32 -lcomdlg32 -lwininet -lwinhttp -lshell32 -luser32 -lgdi32 -ladvapi32 -static
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: launcher-checks-${{ github.sha }}
           path: build/launcher-checks/*
@@ -138,7 +140,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: launcher-checks-${{ github.sha }}
           path: component

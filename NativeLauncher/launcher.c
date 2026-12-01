@@ -14,6 +14,7 @@
 #include <string.h>
 
 #define CAP 32768
+#include "command_line.h"
 #ifndef RERIFF_VERSION
 #define RERIFF_VERSION "0.1.0"
 #endif
@@ -29,6 +30,8 @@
 #include "error_dialog.h"
 #define WM_COMPLETE (WM_APP + 1)
 #define WM_GAME_RUNNING (WM_APP + 2)
+#define WM_STATUS (WM_APP + 3)
+#define WM_PROMPT (WM_APP + 4)
 enum { EXTERNAL=101, FALLBACK, TIMEOUT, POPUP, SAVE, PLAY, LOCAL, EXTERNAL_ONLY, STOP, UPDATE, EXPERIMENTAL, NETWORKING, SKIP_LAUNCHER, AUTO_UPDATE_SKIP, CLOSE_LAUNCHER, CJK_INSTALL, LOGGING, LATIN_INSTALL, UPDATE_DETAILS, LASTFM_ENABLED, LASTFM_PERCENT, LASTFM_LINK, LASTFM_DISCONNECT, LASTFM_SAVE, LASTFM_KEY, LASTFM_SECRET, UNINSTALL, LISTENBRAINZ_TOKEN, LISTENBRAINZ_ENABLED, LISTENBRAINZ_PERCENT, LISTENBRAINZ_SAVE, LISTENBRAINZ_GET_TOKEN, LIBRE_ENABLED, LIBRE_PERCENT, LIBRE_LINK, LIBRE_DISCONNECT, LIBRE_SAVE, LIBRE_CREDENTIAL, GRAPHICS_SAVE, CONTROLS_SAVE, CONTROLS_TRACE, CONTROLS_DEFAULTS, LOG_CATEGORY_BASE=500, CONTROLLER_CAPTURE_BASE=600, KEYBOARD_CAPTURE_BASE=700 };
 #include "branding.h"
 
@@ -40,6 +43,8 @@ static DWORD restart_parent_pid;
 static HWND window, status, external, fallback, timeout_edit, popup, play_button, save_button;
 static HWND only_checkbox, stop_button, update_button, launcher_progress, status_separator, footer_separator;
 static BOOL busy = FALSE, playing = FALSE, checking_update = FALSE, exit_after_game = FALSE;
+static HWND update_status_sink;
+static DWORD ui_thread_id;
 static HWND experimental_checkbox;
 static HWND networking_checkbox, skip_checkbox, auto_update_checkbox, close_checkbox;
 static ULONGLONG settings_signature;
@@ -112,27 +117,11 @@ static BOOL is_wine(void) {
 
 #include "python_runtime.h"
 
-static BOOL append_command_character(WCHAR *out,size_t *used,WCHAR value) {
-    if(*used>=CAP-1)return FALSE;
-    out[(*used)++]=value;out[*used]=0;return TRUE;
-}
-
 /* Windows command-line quoting: backslashes before quotes (including the
  * closing quote) must be doubled so the game's argv retains the input. */
 static BOOL append_game_argument(const WCHAR *argument) {
     size_t used=wcslen(game_arguments);
-    if(used&&!append_command_character(game_arguments,&used,L' '))return FALSE;
-    if(!append_command_character(game_arguments,&used,L'"'))return FALSE;
-    const WCHAR *cursor=argument;
-    for(;;){
-        size_t slashes=0;while(*cursor==L'\\'){slashes++;cursor++;}
-        size_t copies=(*cursor==L'"'||!*cursor)?slashes*2:slashes;
-        for(size_t i=0;i<copies;i++)if(!append_command_character(game_arguments,&used,L'\\'))return FALSE;
-        if(!*cursor)break;
-        if(*cursor==L'"'&&!append_command_character(game_arguments,&used,L'\\'))return FALSE;
-        if(!append_command_character(game_arguments,&used,*cursor++))return FALSE;
-    }
-    return append_command_character(game_arguments,&used,L'"');
+    return rr_cmd_append_arg(game_arguments,CAP,&used,argument);
 }
 
 static BOOL is_forwarded_game(const WCHAR *argument) {
@@ -185,11 +174,19 @@ static BOOL should_skip_launcher(BOOL requested) {
     return !force_show_launcher&&(requested||!_wcsicmp(value,L"true")||!_wcsicmp(value,L"yes")||!wcscmp(value,L"1"));
 }
 
+/* A startup update check runs only for an unattended skipped launch that has
+ * opt-in automatic updates enabled. Opening the launcher GUI (skip == FALSE),
+ * even with --show-launcher or auto_update_on_skip set, never auto-checks. */
+static BOOL should_auto_check_on_startup(BOOL skip_requested) {
+    return should_skip_launcher(skip_requested) && !restart_parent_pid && !suppress_auto_update
+        && (force_auto_reinstall || launcher_preference(L"auto_update_on_skip"));
+}
+
 static BOOL game_command(WCHAR *command) {
     WCHAR game[CAP];path(game,L"Game.exe");
-    int length=_snwprintf(command,CAP,L"\"%ls\"%ls%ls",game,*game_arguments?L" ":L"",game_arguments);
-    command[CAP-1]=0;
-    return length>=0&&length<CAP;
+    size_t used=0;command[0]=0;
+    if(!rr_cmd_append_arg(command,CAP,&used,game))return FALSE;
+    return rr_cmd_append_tail(command,CAP,&used,game_arguments);
 }
 
 /* Used only when Game.exe was started without a supervising launcher. The
@@ -222,9 +219,36 @@ static BOOL external_only(void) {
     return !_wcsicmp(value,L"true")||!wcscmp(value,L"1")||!_wcsicmp(value,L"yes");
 }
 
+/* Post a status update to the UI thread. Workers never touch `status` directly;
+ * procedure() owns the HWND and frees the heap copy. */
+static void post_status(const WCHAR *text) {
+    HWND sink = update_status_sink ? update_status_sink : window;
+    if (!sink || !text) return;
+    size_t length = wcslen(text) + 1;
+    WCHAR *copy = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, length * sizeof(WCHAR));
+    if (!copy) return;
+    wcscpy(copy, text);
+    if (!PostMessageW(sink, WM_STATUS, 0, (LPARAM)copy)) HeapFree(GetProcessHeap(), 0, copy);
+}
+
+typedef struct { const WCHAR *text; const WCHAR *title; UINT flags; } launcher_prompt_t;
+
+/* MessageBoxW with a main-thread owner must run on the UI thread. A worker
+ * posts WM_PROMPT and blocks on the answer; the UI thread (or a headless call
+ * with window == NULL) shows the box directly. */
+static int WINAPI launcher_prompt(HWND owner, LPCWSTR text, LPCWSTR title, UINT flags) {
+    (void)owner;
+    if (window && GetCurrentThreadId() != ui_thread_id) {
+        launcher_prompt_t prompt = { text, title, flags };
+        return (int)SendMessageW(window, WM_PROMPT, 0, (LPARAM)&prompt);
+    }
+    return MessageBoxW(window, text, title, flags);
+}
+
 #include "update_progress.h"
 #include "update_details.h"
 #include "auto_update.h"
+#include "update_dialog.h"
 
 static BOOL local_server_action(const WCHAR *action);
 static BOOL stop_server(void) {
@@ -233,23 +257,26 @@ static BOOL stop_server(void) {
         typedef char * (__cdecl *unix_fn)(LPCWSTR);
         union {FARPROC address;unix_fn function;} conversion;
         conversion.address=GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"wine_get_unix_file_name");
-        WCHAR script[CAP],host[CAP],system[CAP],command[CAP],temporary[CAP],result[CAP],host_result[CAP];
+        WCHAR script[CAP],host[CAP],system[CAP],command[CAP],staging[CAP],work[CAP],result[CAP],host_result[CAP],start[CAP];
         path(script,L"localserver\\stop-server-host.sh");
         if(!conversion.address||GetFileAttributesW(script)==INVALID_FILE_ATTRIBUTES){wcscpy(message,L"The local stop-server helper is missing.");return FALSE;}
-        if(!GetTempPathW(CAP,temporary)||!GetTempFileNameW(temporary,L"rrs",0,result))return FALSE;
-        DeleteFileW(result);
-        char *value=conversion.function(script);if(!value)return FALSE;
+        if(!rr_staging_root(staging,CAP)||!rr_create_unique_dir(staging,L"stop",work,CAP))return FALSE;
+        _snwprintf(result,CAP,L"%ls\\result.txt",work);result[CAP-1]=0;
+        char *value=conversion.function(script);if(!value){rr_remove_tree(work);return FALSE;}
         MultiByteToWideChar(CP_UTF8,0,value,-1,host,CAP);HeapFree(GetProcessHeap(),0,value);
-        value=conversion.function(result);if(!value)return FALSE;
+        value=conversion.function(result);if(!value){rr_remove_tree(work);return FALSE;}
         MultiByteToWideChar(CP_UTF8,0,value,-1,host_result,CAP);HeapFree(GetProcessHeap(),0,value);
         GetSystemDirectoryW(system,CAP);
-        _snwprintf(command,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" --result \"%ls\"",system,host,host_result);command[CAP-1]=0;
-        PROCESS_INFORMATION process;if(!spawn(command,TRUE,&process)){wcscpy(message,L"Could not invoke the local stop helper.");return FALSE;}
+        _snwprintf(start,CAP,L"%ls\\start.exe",system);start[CAP-1]=0;
+        const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host,L"--result",host_result};
+        if(!rr_cmd_build(command,CAP,tokens,7)){rr_remove_tree(work);wcscpy(message,L"The local stop helper command is too long.");return FALSE;}
+        PROCESS_INFORMATION process;if(!spawn(command,TRUE,&process)){rr_remove_tree(work);wcscpy(message,L"Could not invoke the local stop helper.");return FALSE;}
         CloseHandle(process.hThread);CloseHandle(process.hProcess);
         ULONGLONG deadline=GetTickCount64()+15000;
         while(GetFileAttributesW(result)==INVALID_FILE_ATTRIBUTES&&GetTickCount64()<deadline)Sleep(100);
         FILE *file=_wfopen(result,L"rb");char outcome[2048]="";
-        if(file){size_t count=fread(outcome,1,sizeof(outcome)-1,file);outcome[count]=0;fclose(file);DeleteFileW(result);}
+        if(file){size_t count=fread(outcome,1,sizeof(outcome)-1,file);outcome[count]=0;fclose(file);}
+        rr_remove_tree(work);
         if(strcmp(outcome,"ok\n")){
             if(*outcome){WCHAR detail[2048];MultiByteToWideChar(CP_UTF8,0,outcome,-1,detail,2048);log_message(detail);}
             wcscpy(message,L"Server shutdown was not confirmed. Check localserver/server-console.log.");return FALSE;
@@ -593,7 +620,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         close_checkbox=control(L"BUTTON",L"Close launcher",BS_AUTOCHECKBOX|WS_TABSTOP,412,461,120,34,CLOSE_LAUNCHER);
         play_button=control(L"BUTTON",L"Play",WS_TABSTOP|BS_DEFPUSHBUTTON,542,461,80,34,PLAY);
         checkbox_help(close_checkbox,L"Close the launcher when the game starts.");
-        update_button=control(L"BUTTON",L"Update from GitHub",WS_TABSTOP,22,505,155,30,UPDATE);
+        update_button=control(L"BUTTON",L"Updates\u2026",WS_TABSTOP,22,505,155,30,UPDATE);
         experimental_checkbox=control(L"BUTTON",L"Experimental releases",BS_AUTOCHECKBOX|WS_TABSTOP,195,505,420,30,EXPERIMENTAL);
         SendMessageW(experimental_checkbox,BM_SETCHECK,installed_experimental?BST_CHECKED:BST_UNCHECKED,0);
         creating_graphics=TRUE;
@@ -804,7 +831,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
             case EXPERIMENTAL:
                 requested_experimental=SendMessageW(experimental_checkbox,BM_GETCHECK,0,0)==BST_CHECKED;
                 begin(3);break;
-            case UPDATE:begin(3);break;
+            case UPDATE:update_dialog_open();break;
             case SAVE:if(save())settings_observed=read_settings_signature(&settings_signature);break;
             case PLAY:begin(TRUE);break;
         }return 0;
@@ -819,6 +846,14 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
     if (event==WM_GAME_RUNNING) {
         if(SendMessageW(close_checkbox,BM_GETCHECK,0,0)==BST_CHECKED){exit_after_game=TRUE;ShowWindow(hwnd,SW_HIDE);return 0;}
         progress_set_bar(launcher_progress,0);SetWindowTextW(status,L"Game running. Keep the launcher open until the game closes.");ShowWindow(window,SW_MINIMIZE);return 0;
+    }
+    if (event==WM_STATUS) {
+        if (lp) { SetWindowTextW(status,(const WCHAR *)lp); HeapFree(GetProcessHeap(),0,(void *)lp); }
+        return 0;
+    }
+    if (event==WM_PROMPT) {
+        const launcher_prompt_t *prompt=(const launcher_prompt_t *)lp;
+        return MessageBoxW(hwnd,prompt->text,prompt->title,prompt->flags);
     }
     if (event==WM_COMPLETE) {
         if(lp==3){MessageBoxW(hwnd,message,L"ReRiff removed",MB_OK|MB_ICONINFORMATION);DestroyWindow(hwnd);return 0;}
@@ -848,6 +883,7 @@ static DWORD WINAPI automatic_update_worker(LPVOID unused) {
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int show) {
     (void)previous;(void)command;
+    ui_thread_id=GetCurrentThreadId();python_runtime_prompt=launcher_prompt;
     GetModuleFileNameW(NULL,folder,CAP);WCHAR *slash=wcsrchr(folder,L'\\');if (!slash) return 1;*slash=0;
     path(ini,L"server.ini");load_channel();
     BOOL skip=FALSE,selftest=FALSE;int count;LPWSTR *args=CommandLineToArgvW(GetCommandLineW(),&count);
@@ -868,7 +904,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
     }
     if(force_auto_reinstall)log_message(L"TEST: unattended update requested.");
     if (should_skip_launcher(skip)) {
-        if(!restart_parent_pid&&!suppress_auto_update&&(force_auto_reinstall||launcher_preference(L"auto_update_on_skip"))){
+        if(should_auto_check_on_startup(skip)){
             automatic_update=TRUE;progress_open(TRUE);progress_report(PROGRESS_CHECK,-1);
             HANDLE update=CreateThread(NULL,4*1024*1024,automatic_update_worker,NULL,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
             if(update){while(progress_wait(update,1000)==WAIT_TIMEOUT){}CloseHandle(update);}
@@ -894,6 +930,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR command,int sho
             SetWindowTextW(status,L"Binding capture cancelled.");
             continue;
         }
+        if (update_dialog_window&&IsDialogMessageW(update_dialog_window,&msg))continue;
         if (!IsDialogMessageW(handle,&msg)) {TranslateMessage(&msg);DispatchMessageW(&msg);}
     }
     return (int)msg.wParam;
