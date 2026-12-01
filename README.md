@@ -7,16 +7,70 @@ leaderboards, ghosts and asset mods.
 · [Wiki and guides](https://github.com/Aftonstjarna/ReRiff/wiki)
 · [Get help](https://github.com/Aftonstjarna/ReRiff/issues)
 
-- Load asset mods from their own folders without replacing stock archives.
-- Play solo offline or connect to a server for shared leaderboards and ghosts.
-- Start a local server from the launcher to share with other PCs on your LAN.
-- Add Chinese, Japanese, Korean and Latin/European characters with optional fonts.
-- Adjust fullscreen mode, resolution, antialiasing and UI scale in-game.
-- Get stable updates by default, with optional beta releases.
+> **Stable `1.4.9`** is the default download. The latest **Beta
+> `1.5.0-beta.10`** is opt-in from the launcher's **Updates…** window.
+
+## Features
+
+### Servers, leaderboards & singleplayer
+
+- Play offline in singleplayer or connect to a custom server for shared
+  leaderboards and ghosts, with automatic singleplayer fallback when no server
+  is available.
+- Start a built-in LAN server from the launcher to share with other PCs.
+- Opt-in multiplayer progression: accounts, checkpoints and an optional server
+  password.
+- Singleplayer Friend or Foe, including ghost wins.
+
+### Music picker & library
+
+- Instant whole-library search (**Ctrl+F** or **Xbox Y**) with Unicode, kana and
+  romaji matching.
+- Alphabet jumps with **LT** / **RT**.
+- Recent Tracks upgrades: entry limit, difficulty stars and accelerated
+  scrolling.
+- No-repeat shuffle with **R3** or **Ctrl+R** *(Beta)*.
+
+### Graphics, camera & photo mode
+
+- Resolution, fullscreen, antialiasing and UI scale (25–100%) in the launcher
+  and the in-game Graphics menu.
+- Free-look chase camera (**R3**), photo mode (**L3+R3** / **F9**), quick
+  full-HUD/DOF/Bloom toggles (**Select/View**, **L3+A** / **F10**, **L3+X** /
+  **F11**) and a visual retention slider (**0–10**) *(Beta)*.
+
+### Controls & launcher
+
+- Skip-launcher launches, unattended updates and a clean uninstall that keeps
+  your save.
+- Controls tab for controller, keyboard and hotkey remapping, an auto-close
+  launcher option, and a popout **Updates…** window with Stable/Beta switching
+  and a release-notes preview *(Beta)*.
+
+### Mods, custom cars & liveries
+
+- Folder-based mod loader (`mods/<name>/`, loose `assets/`, and `mods/.disabled`
+  to turn mods off). See [how the mod loader works](https://github.com/Aftonstjarna/ReRiff/wiki/Mod-loader).
+- Automatic add-on custom car slots with missing-car fallbacks and unlock rules.
+- Multi-livery merging per car with per-car paint names *(Beta)*.
+
+### Progression & prestige
+
+- Opt-in isolated singleplayer save that keeps your original save untouched.
+- Prestige past level 40 (**Settings → Credits**) with coin multipliers and the
+  **Re:Start** achievement.
+- Configurable paint discounts: the Stable `1.4.9` default (`legacy`) gives
+  10/20/25% up to a 30% cap; the Beta default (`interval`) gives 20% at level 10
+  up to 50% at level 40.
+
+### Scrobbling & languages
+
+- Built-in Last.fm, ListenBrainz and experimental Libre.fm scrobbling.
+- Independent one-click CJK and Latin/European Noto font packs.
 
 ![ReRiff launcher with server settings](docs/images/reriff-launcher.png)
 
-Launcher screenshot from beta.12; the current stable release is 1.4.0.
+Launcher screenshot from a beta build; the current stable release is **1.4.9**.
 Hover over checkboxes for explanations.
 
 ## Install
@@ -62,33 +116,26 @@ above. Set your preferred server in the launcher and click **Play**.
 **Force singleplayer** skips servers. With it unchecked, ReRiff still uses
 singleplayer automatically if no configured server is available.
 
-To update, close the game and click **Update from GitHub**. Stable is the default;
-check **Use experimental releases** to try betas.
+To update, close the game and check for updates from the launcher. Stable is the
+default; betas are opt-in. See the
+[updates guide](https://github.com/Aftonstjarna/ReRiff/wiki/Updates) for the
+Stable/Beta switch and the release-notes preview.
 
 [Server and singleplayer guide](https://github.com/Aftonstjarna/ReRiff/wiki/Servers-and-singleplayer)
 · [Graphics settings](https://github.com/Aftonstjarna/ReRiff/wiki/Graphics)
 · [Language fonts](https://github.com/Aftonstjarna/ReRiff/wiki/Language-fonts)
 
-## ReRiff 1.4.0 — Mod loader, prestige, music search and Last.fm
-
-[1.4.0](https://github.com/Aftonstjarna/ReRiff/releases/tag/v1.4.0) adds a
-**native asset mod loader**. Put each mod's `vfs.dat` and `vfs.zip` in its own
-`mods/<mod-name>/` folder to add or override game assets while keeping the stock
-archives intact. ReRiff artwork and optional CJK/Latin fonts use this same system.
-See [how the mod loader works](https://github.com/Aftonstjarna/ReRiff/wiki/Mod-loader)
-for archive requirements, override order and the 31 extra-volume limit.
-
-The release also includes opt-in prestige progression, whole-library music search,
-Last.fm scrobbling, faster repeat launches, clearer diagnostics and an uninstaller
-that keeps your saved data.
+## Music search and shuffle
 
 In the music picker, press **Ctrl+F** or **Xbox Y** to search, including music you
-haven't imported. **Esc/B** clears search before leaving the picker.
+haven't imported. **Esc/B** clears search before leaving the picker. Press **R3**
+or **Ctrl+R** to shuffle without repeats *(Beta)*.
 
 ![Music search in the picker](docs/images/reriff-music-search.png)
 
-Steam virtual-keyboard input remains unresolved in the tested Proton setup;
-use a physical keyboard with Steam's keyboard closed. M4A playback is not supported.
+Steam virtual-keyboard input was tested on Bazzite 45: it works in Steam Gaming
+Mode / Gamescope, but does not work in KDE desktop mode — use a physical keyboard
+in desktop mode. M4A playback is not supported.
 
 [Music search guide](https://github.com/Aftonstjarna/ReRiff/wiki/Music-search-and-beta-features)
 · [Set up Last.fm](https://github.com/Aftonstjarna/ReRiff/wiki/Last.fm)
@@ -102,8 +149,10 @@ with the default balance settings:
 - Permanent levels continue beyond 40, costing 250,000,000 XP per extra level.
 - Race and creator coin rewards start at ×1, then become ×2 after one prestige,
   ×3 after two, and so on.
-- Coin-priced paint packs receive permanent-level discounts: 20% at level 10,
-  then another five percentage points every five levels, reaching 50% at level 40.
+- Coin-priced paint packs receive permanent-level discounts. The Beta default
+  (`interval`) gives 20% at level 10, then another five percentage points every
+  five levels, reaching 50% at level 40; the Stable `1.4.9` default (`legacy`)
+  gives 10/20/25% up to a 30% cap.
 - After earning all 38 original in-game achievements, open **Settings → Credits**
   to confirm a prestige. This resets coins, cycle XP, progression unlocks and
   in-game achievements while retaining permanent XP/level, equipped car/paint,
@@ -116,7 +165,8 @@ existing progress into a separate profile and preserves the original save.
 Set it back to `0` to return to the original save; progress is not merged back.
 
 **Change the balance:** edit `[balance]` in that same file, then restart.
-The default discount policy is:
+
+The Beta (`1.5.0-beta`) default is interval mode:
 
 ```ini
 [balance]
@@ -128,15 +178,15 @@ discount_increase = 0.05
 discount_maximum = 0.50
 ```
 
-Set `discount_mode = legacy` to use the original 10/20/30 curve. Edit the
-existing section rather than adding a duplicate. Updates preserve custom values.
-See the
+Stable `1.4.9` defaults to `discount_mode = legacy` (the original 10/20/25%
+curve, capped at 30%). Edit the existing section rather than adding a duplicate.
+Updates preserve custom values. See the
 [progression and balance guide](https://github.com/Aftonstjarna/ReRiff/wiki/Progression-and-balance)
 for reward rates, prices, level settings and save precautions.
 
 Multiplayer progression is enabled by the **server operator**, with its own
 balance settings; your `singleplayer.ini` does not change server rules. The
-packaged server starts from the same default discount policy.
+packaged server defaults to the Beta `interval` policy.
 
 ## Uninstall
 

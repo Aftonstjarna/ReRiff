@@ -1,3 +1,21 @@
+## 2026-12-01 - Refresh README feature list and stable/beta notes
+
+- Replace the `README.md` feature summary with a grouped Features section under
+  a Stable (`1.4.9`) / Beta (`1.5.0-beta.10`) banner, marking Beta-only items:
+  servers/singleplayer, music picker, graphics/photo mode, controls/launcher,
+  mods/custom cars, progression/prestige and scrobbling/languages.
+- Fix the launcher-screenshot caption (`1.4.0` → `1.4.9`) and the Steam
+  virtual-keyboard note (Bazzite 45: works in Steam Gaming Mode / Gamescope, not
+  KDE desktop mode).
+- Clarify the paint-discount default split: Stable `1.4.9` (`legacy`,
+  10/20/25% max 30%) vs Beta `1.5.0-beta` (`interval`, 20% at level 10 → 50% at
+  level 40); note the packaged server defaults to the Beta `interval` policy.
+- Replace the outdated "ReRiff 1.4.0" release section with a short Music search
+  and shuffle section and point the update flow at the Updates guide.
+- Checks: `git diff --check` clean; a personal-path grep on `README.md` returns
+  no matches.
+- QA level: 0 (documentation only).
+
 ## 2026-12-01 - Record Steam virtual-keyboard split by session mode
 
 - Steam's virtual keyboard was tested on Bazzite 45: it opens and types into the
