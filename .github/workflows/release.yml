@@ -145,7 +145,7 @@ jobs:
       - name: Fetch verified compiler
         run: python packaging/fetch_release_tools.py --asset zig.tar.xz --directory "$RUNNER_TEMP/release-tools"
       - name: Install artwork build dependency
-        run: python -m pip install Pillow==13.0.0
+        run: python -m pip install --no-cache-dir Pillow==13.0.0
       - name: Build self-contained Linux patcher
         run: python scripts/build-linux-patcher.py
       - name: Install Linux setup build dependencies
@@ -357,8 +357,8 @@ jobs:
         run: dotnet build Patcher/InstallerPatcher.csproj -c Release -o build/installer-patcher
       - name: Install artwork and server test dependencies
         run: |
-          python -m pip install Pillow==13.0.0
-          python -m pip install -r docker/requirements.txt
+          python -m pip install --no-cache-dir Pillow==13.0.0
+          python -m pip install --no-cache-dir -r docker/requirements.txt
       - name: Package Windows and Linux installers
         run: >-
           python packaging/build_release.py --local-patching

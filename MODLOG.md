@@ -1,3 +1,20 @@
+## 2026-11-30 - Pin container base images and harden pip installs
+
+- Pin the `Dockerfile` base images to verified manifest-list digests:
+  `gcc:14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15`
+  and `python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3`
+  (both confirmed with `skopeo inspect --raw` against docker.io).
+- Add `--no-cache-dir` to every inline `python -m pip install` in the workflows
+  (keeping the pinned `Pillow==13.0.0` and `-r .../requirements.txt` versions).
+- Port the Windows package balance-file requirement: `Progression/balance.py`
+  and `Progression/balance.json` are now required by `windows_package.install()`
+  and asserted in `LinuxRuntime/test_windows_package.py`, matching the
+  `codex/experimental-client` change.
+- Checks: `python -m unittest discover -s LinuxRuntime -p 'test_*.py' -v` passes
+  (13 tests, 1 Windows-only skip); `yaml.safe_load` + actionlint pass; `git diff
+  --check` clean.
+- QA level: 1 (build inputs and the Windows package contract).
+
 ## 2026-11-30 - Pin CI actions to commit SHAs and split container publishing
 
 - Pin every external GitHub Action to its verified 40-char commit SHA across all

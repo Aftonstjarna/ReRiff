@@ -61,6 +61,7 @@ def install(server, source):
                                 raise ValueError('Local server archive is too large.')
                             destination.write(chunk)
         for required in ('entry.py', 'local_server.py', 'serve.py', 'host_process.py', 'server/riffapi-local.py',
+                         'Progression/balance.py', 'Progression/balance.json',
                          'server/reriff-catalog.dll', 'server/reriff-news.dll', 'python-libs/flask/__init__.py', 'python-libs/waitress/__init__.py'):
             if not (stage/required).is_file():
                 raise ValueError('Local server download is incomplete: '+required)

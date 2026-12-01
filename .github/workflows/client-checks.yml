@@ -131,7 +131,7 @@ jobs:
           dotnet "$livery/bin/LiveryMergeSmoke.dll" "$RUNNER_TEMP/livery-merge-fixture"
       - name: Verify circular prestige artwork
         run: |
-          python -m pip install Pillow==13.0.0
+          python -m pip install --no-cache-dir Pillow==13.0.0
           python scripts/test_prestige_artwork.py
       - name: Test high-star cache listing
         run: python scripts/test_list_high_star_songs.py
@@ -242,7 +242,7 @@ jobs:
           }
       - name: Test client/server multiplayer progression protocol
         run: |
-          python -m pip install -r packaging/requirements.txt
+          python -m pip install --no-cache-dir -r packaging/requirements.txt
           python scripts/test_multiplayer_transport.py --client-command component/MultiplayerTransportSmoke.exe
       - name: Test legacy server discovery compatibility
         run: python scripts/test_progression_discovery.py --client-command component/LegacyDiscoverySmoke.exe

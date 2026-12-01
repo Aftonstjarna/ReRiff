@@ -1,4 +1,4 @@
-FROM docker.io/library/gcc:14-bookworm AS catalog-build
+FROM docker.io/library/gcc:14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15 AS catalog-build
 WORKDIR /src
 COPY ServerSync/ /src/
 RUN mkdir /out && g++ -std=c++17 -O2 -shared -fPIC -static-libstdc++ -static-libgcc \
@@ -6,7 +6,7 @@ RUN mkdir /out && g++ -std=c++17 -O2 -shared -fPIC -static-libstdc++ -static-lib
 RUN g++ -std=c++17 -O2 -shared -fPIC -static-libstdc++ -static-libgcc \
     news.cpp -o /out/libreriff-news.so
 
-FROM docker.io/library/python:3.13-slim-bookworm
+FROM docker.io/library/python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 
 LABEL org.opencontainers.image.source="https://github.com/Aftonstjarna/ReRiff"
 
