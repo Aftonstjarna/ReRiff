@@ -2,6 +2,7 @@
  * Shared by setup and launcher; never installs into PATH or the registry. */
 #include "logging.h"
 #include "staging_temp.h"
+#include "https_url.h"
 #include <wincrypt.h>
 #include <wininet.h>
 #define PYTHON_RUNTIME_URL L"https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip"
@@ -45,12 +46,38 @@ static BOOL python_remove_stage_inner(const WCHAR *root,unsigned depth){
     FindClose(list);RemoveDirectoryW(root);return TRUE;
 }
 static void python_remove_stage(const WCHAR *root){python_remove_stage_inner(root,0);}
-static BOOL python_download(const WCHAR *destination){
+static void python_runtime_log(const WCHAR *game,const char *text);
+static BOOL python_download(const WCHAR *game,const WCHAR *destination){
     HINTERNET internet=InternetOpenW(L"ReRiff Python setup",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);if(!internet)return FALSE;
     DWORD timeout=30000;InternetSetOptionW(internet,INTERNET_OPTION_CONNECT_TIMEOUT,&timeout,sizeof(timeout));InternetSetOptionW(internet,INTERNET_OPTION_RECEIVE_TIMEOUT,&timeout,sizeof(timeout));
-    HINTERNET request=InternetOpenUrlW(internet,PYTHON_RUNTIME_URL,NULL,0,INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_SECURE,0);
-    DWORD status=0,size=sizeof(status),total=0,count,written;BOOL ok=FALSE;
-    if(request&&HttpQueryInfoW(request,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&status,&size,NULL)&&status==200){
+    WCHAR current[CAP];wcsncpy(current,PYTHON_RUNTIME_URL,CAP-1);current[CAP-1]=0;
+    HINTERNET request=NULL;DWORD status=0,size=0,total=0,count,written;BOOL ok=FALSE;
+    for(unsigned redirects=0;;redirects++){
+        request=InternetOpenUrlW(internet,current,NULL,0,INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_SECURE|INTERNET_FLAG_NO_AUTO_REDIRECT,0);
+        if(!request)break;
+        size=sizeof(status);status=0;
+        if(!HttpQueryInfoW(request,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&status,&size,NULL))break;
+        if(status==200)break;
+        if(status==301||status==302||status==303||status==307||status==308){
+            if(redirects>=5){python_runtime_log(game,"Private Python download followed too many redirects; refused.");break;}
+            WCHAR location[CAP];DWORD location_size=sizeof(location);location[0]=0;
+            if(!HttpQueryInfoW(request,HTTP_QUERY_LOCATION,location,&location_size,NULL)||!*location){
+                python_runtime_log(game,"Private Python download redirect had no destination; refused.");break;
+            }
+            int redirect_state=rr_url_check(location,rr_python_hosts,RR_PYTHON_HOST_COUNT);
+            if(redirect_state!=RR_URL_OK){
+                python_runtime_log(game,redirect_state==RR_URL_NOT_HTTPS
+                    ?"Private Python download was redirected to a non-HTTPS address; refused."
+                    :"Private Python download was redirected to an untrusted host; refused.");
+                break;
+            }
+            wcsncpy(current,location,CAP-1);current[CAP-1]=0;
+            InternetCloseHandle(request);request=NULL;
+            continue;
+        }
+        break;
+    }
+    if(request&&status==200){
         HANDLE file=CreateFileW(destination,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
         if(file!=INVALID_HANDLE_VALUE){BYTE block[65536];ok=TRUE;for(;;){if(!InternetReadFile(request,block,sizeof(block),&count)){ok=FALSE;break;}if(!count)break;if(count>32*1024*1024-total||!WriteFile(file,block,count,&written,NULL)||written!=count){ok=FALSE;break;}total+=count;}CloseHandle(file);}
     }
@@ -77,7 +104,7 @@ static BOOL ensure_private_python(HWND owner,const WCHAR *game,BOOL prompt){
     if(!rr_create_unique_dir(local,L".python-install",stage,CAP))return FALSE;
     BOOL ok=FALSE;
     if(_snwprintf(archive,CAP,L"%ls\\python.zip",stage)<0||_snwprintf(expanded,CAP,L"%ls\\runtime",stage)<0||_snwprintf(script,CAP,L"%ls\\extract.ps1",stage)<0)goto done;
-    if(!python_download(archive))goto done;
+    if(!python_download(game,archive))goto done;
     python_runtime_log(game,"Python archive checksum verified; extracting with Windows PowerShell.");
     if(!python_ps_literal(archive,a,CAP)||!python_ps_literal(expanded,b,CAP))goto done;
     if(_snwprintf(command,CAP,L"$ErrorActionPreference = 'Stop'\r\nExpand-Archive -LiteralPath '%ls' -DestinationPath '%ls'\r\n",a,b)<0)goto done;

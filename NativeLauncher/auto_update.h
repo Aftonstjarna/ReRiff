@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include "staging_temp.h"
+#include "https_url.h"
 #include "update_check_cache.h"
 static void update_timing(const WCHAR *stage,ULONGLONG start){
     WCHAR line[256];_snwprintf(line,256,L"Timing: %ls %llu ms",stage,(unsigned long long)(GetTickCount64()-start));log_message(line);
@@ -15,14 +16,41 @@ static int automatic_progress_stage=PROGRESS_CHECK;
 static BOOL update_download(HINTERNET session,const WCHAR *url,const WCHAR *destination,DWORD maximum) {
     ULONGLONG started=GetTickCount64();
     update_problem[0]=0;if(automatic_update&&progress_cancelled())return FALSE;
-    if(!url||_wcsnicmp(url,L"https://",8)){
-        wcscpy(update_problem,L"Refused a non-HTTPS update URL.");
+    int url_state=rr_url_check(url,rr_github_hosts,RR_GITHUB_HOST_COUNT);
+    if(url_state!=RR_URL_OK){
+        wcscpy(update_problem,url_state==RR_URL_NOT_HTTPS?L"Refused a non-HTTPS update URL.":L"Refused an untrusted update URL.");
         log_message(update_problem);return FALSE;
     }
-    HINTERNET req=InternetOpenUrlW(session,url,L"Accept: application/vnd.github+json\r\n",(DWORD)-1,
-        INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_NO_COOKIES|INTERNET_FLAG_SECURE,0);
-    DWORD error=req?0:GetLastError(),code=0,size=sizeof(code),read=0,written=0,total=0;BOOL ok=FALSE,created=FALSE;
-    if(req&&HttpQueryInfoW(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&size,NULL)&&code==200){
+    WCHAR current[CAP];wcsncpy(current,url,CAP-1);current[CAP-1]=0;
+    HINTERNET req=NULL;DWORD error=0,code=0,size=0,read=0,written=0,total=0;BOOL ok=FALSE,created=FALSE;
+    for(unsigned redirects=0;;redirects++){
+        if(automatic_update&&progress_cancelled())break;
+        req=InternetOpenUrlW(session,current,L"Accept: application/vnd.github+json\r\n",(DWORD)-1,
+            INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_NO_UI|INTERNET_FLAG_NO_COOKIES|INTERNET_FLAG_SECURE|INTERNET_FLAG_NO_AUTO_REDIRECT,0);
+        if(!req){error=GetLastError();break;}
+        size=sizeof(code);code=0;
+        if(!HttpQueryInfoW(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&size,NULL)){error=GetLastError();break;}
+        if(code==200)break;
+        if(code==301||code==302||code==303||code==307||code==308){
+            if(redirects>=5){_snwprintf(update_problem,512,L"The update download followed too many redirects and was refused.");break;}
+            WCHAR location[CAP];DWORD location_size=sizeof(location);location[0]=0;
+            if(!HttpQueryInfoW(req,HTTP_QUERY_LOCATION,location,&location_size,NULL)||!*location){
+                _snwprintf(update_problem,512,L"The update download redirect (HTTP %lu) had no usable destination.",(unsigned long)code);break;
+            }
+            int redirect_state=rr_url_check(location,rr_github_hosts,RR_GITHUB_HOST_COUNT);
+            if(redirect_state!=RR_URL_OK){
+                _snwprintf(update_problem,512,redirect_state==RR_URL_NOT_HTTPS
+                    ?L"The update download was redirected to a non-HTTPS address and was refused."
+                    :L"The update download was redirected to an untrusted host and was refused.");
+                break;
+            }
+            wcsncpy(current,location,CAP-1);current[CAP-1]=0;
+            InternetCloseHandle(req);req=NULL;
+            continue;
+        }
+        break;
+    }
+    if(req&&code==200){
         DWORD expected_bytes=0,expected_size=sizeof(expected_bytes);
         HttpQueryInfoW(req,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&expected_bytes,&expected_size,NULL);
         if(expected_bytes>maximum){_snwprintf(update_problem,512,L"The download is %.1f MiB; this launcher allows %.1f MiB. Install the newer release manually.",expected_bytes/(1024.0*1024.0),maximum/(1024.0*1024.0));}

@@ -1,3 +1,29 @@
+## 2026-11-30 - Validate HTTPS redirects against a host allowlist
+
+- Add `NativeLauncher/https_url.h` with a shared HTTPS URL parser and host
+  allowlist (`rr_url_check`): a case-insensitive `https://` scheme, host parsed
+  up to the first `/`, `:`, `?` or `#`, with embedded userinfo (`@`) and control
+  characters rejected. GitHub release downloads allow only `github.com`,
+  `api.github.com`, `objects.githubusercontent.com`,
+  `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`,
+  `codeload.github.com` and `uploads.github.com`; the private Python runtime
+  allows only `www.python.org` and `python.org`.
+- In `update_download` and `python_download`, open with
+  `INTERNET_FLAG_NO_AUTO_REDIRECT` and follow 301/302/303/307/308 in a bounded
+  loop (max five hops), re-validating every `Location` against the allowlist and
+  refusing downgrades, untrusted hosts or missing destinations without touching
+  the destination file.
+- Extend `test_update_download_errors` with a scripted redirect mock covering
+  the non-HTTPS and untrusted-host initial URL, a downgrade to HTTP, a bounce to
+  an untrusted host, an allowed redirect that completes, and a chain over five
+  hops; the remaining error cases use an allowed GitHub URL, and
+  `example.invalid` is asserted as an untrusted host.
+- Tests: `test_update_download_errors`, `test_python_runtime`,
+  `test_update_details`, `test_steam_arguments`, `test_auto_preferences`,
+  `test_update_progress`, `test_stop_server` and `test_linux_server` pass under
+  Wine; launcher, setup and updater build with `-Wall -Wextra -Werror`.
+- QA level: 2.
+
 ## 2026-11-30 - Remove temp-file races and centralize private staging directories
 
 - Add `NativeLauncher/staging_temp.h` with TOCTOU-safe helpers shared by the
