@@ -9,8 +9,9 @@ page for cross-repo context.
 
 ## Current state (headlines)
 
-- **Stable:** `1.4.9`. **Beta:** `1.5.0-beta.10` (client prerelease + the
-  `ghcr.io/aftonstjarna/reriff:experimental` container image). Both published.
+- **Stable:** `1.4.9`. **Beta:** `1.5.0-beta.11` (cut from
+  `reriff/experimental-client`; the release workflow builds and publishes the
+  client prerelease and the `ghcr.io/aftonstjarna/reriff:experimental` image).
 - The exact-3D-model occluder pass is complete and **QA level 4** (verified live
   on Gackt - Vanilla and other tracks; no side pop-in, no road-surface culling).
 - WP1–WP5 (workspace safety, server security, native-launcher security/stability,

@@ -1,3 +1,22 @@
+# ReRiff 1.5.0-beta.11 — Launcher mod composition and startup speed
+
+## In-game summary
+
+- Mods now compose once from the launcher; game starts skip the rework.
+- The launcher Mods tab enables, disables and deletes mods.
+- Faster song sync, and custom car names persist across restarts.
+
+## Full release notes
+
+- Add a **Mods** tab to the launcher. It lists the mod folders with an enable checkbox for each, supports multi-select (Ctrl+A, Ctrl+click, Shift+click) and a **Delete** action with confirmation, and moves folders to and from `mods/.disabled/` only when **Apply** is pressed.
+- Compose the mod set once per Apply, outside the game. A new standalone `--mod-compose` host action (dispatched from `Patcher/ModCompose.cs` and the Linux client host) runs the managed decompress+compose+hash pass, reports phase progress to the launcher, and lets the game reuse the written caches instead of recomposing on every start.
+- Skip the expensive pass on unchanged mods. `PlanCars`/`PlanLiveries` keep a stat-keyed composition receipt and reuse the composed fingerprint and cached archive, and the `.stat` sidecar is now materialized on receipt-digest reuse so a warm launch stops re-hashing the existing mod archives.
+- Parallelize the launcher's song hashing across worker threads with a per-worker `HCRYPTPROV`, keeping the JSON order and the pre-launch identity handshake.
+- Persist the composed car and paint name aliases next to the car cache and re-register them on a cache hit, so custom names such as PATTY survive cache reuse. Caches written before the sidecar existed recompose once to regenerate it.
+- Tidy the launcher Mods page: the list, Apply/Delete and "Restart required" no longer overlap the status/progress footer, and the progress bar shows the host's compose progress.
+- Refresh the README and wiki launcher screenshots.
+- Validation: client and launcher `-Wall -Wextra -Werror` builds; `test_mods`, `test_song_cache`, `test_song_sync`, `test_performance_cache` under Proton wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; the net45 `ModArchiveCacheSmoke` build; and the real-fixture compose harness (alias sidecar `C pat PATTY`).
+
 # ReRiff 1.5.0-beta.10 — Occluder bounds, update window and performance pass
 
 ## In-game summary
