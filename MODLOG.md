@@ -1,3 +1,31 @@
+## 2026-12-01 - Cache the mod compose pass, parallelize song hashing and add the launcher Mods tab
+
+- `ModArchiveCache` now writes the `.stat` sidecar on receipt-digest reuse, so a
+  warm launch stops re-hashing the ~469 MB of existing mod archives.
+- `PlanCars`/`PlanLiveries` gain a stat-keyed composition receipt: an unchanged
+  mod set reuses the composed fingerprint and cached archive instead of
+  re-reading the stock VFS and recomposing.
+- Add a standalone `--mod-compose` action (`Patcher/ModCompose.cs`, dispatched
+  from `Program.cs` and `LinuxClientHost.cs`) and invoke it from the launcher
+  Mods tab, so decompress+compose+hash runs once per Apply outside the game; the
+  launcher polls the host's progress onto the progress bar. Caches written
+  before the alias sidecar existed recompose once to regenerate it.
+- Parallelize the launcher's song hashing (`song_sync.h`) across worker threads
+  with a per-worker `HCRYPTPROV`, keeping the JSON order and the pre-launch
+  identity handshake.
+- Add a **Mods** tab to the launcher (`mods.h`): enable/disable via `.disabled/`,
+  multi-select (Ctrl+A / Ctrl+click / Shift+click), Delete with confirmation,
+  and a layout that no longer overlaps the status/progress footer.
+- Persist composed car/paint name aliases next to the car cache and re-register
+  them on a compose-cache hit, so custom names such as PATTY survive reuse.
+- Checks: client and launcher `-Wall -Wextra -Werror` builds; `test_mods`,
+  `test_song_cache`, `test_song_sync`, `test_performance_cache` under Proton
+  wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; net45 `ModArchiveCacheSmoke` build;
+  real-fixture compose harness writes the alias sidecar (`C pat PATTY`);
+  `git diff --check`.
+- QA level: 2 for the compose/launcher changes; PATTY confirmed in the live
+  garage (level 4).
+
 ## 2026-12-01 - Fix photo-mode HUD toggle and pin L3 effect chords
 
 - Photo mode now drives the race HUD from its own `race_photo_hud_hidden`

@@ -21,6 +21,21 @@ namespace ReRiff {
    try{NativeClearStringAliases();foreach(var entry in aliases){if(entry.Key.Length<1||entry.Key.Length>=64)continue;byte[] token=Encoding.ASCII.GetBytes(entry.Key+"\0"),text=Encoding.Unicode.GetBytes(entry.Value+"\0");IntPtr ptoken=Marshal.AllocHGlobal(token.Length),ptext=Marshal.AllocHGlobal(text.Length);try{Marshal.Copy(token,0,ptoken,token.Length);Marshal.Copy(text,0,ptext,text.Length);NativeRegisterStringAlias(ptoken,ptext);}finally{Marshal.FreeHGlobal(ptoken);Marshal.FreeHGlobal(ptext);}}}
    catch(EntryPointNotFoundException){}catch(DllNotFoundException){}catch(BadImageFormatException){}
   }
+  /* Car-name aliases are computed during composition; the game can reuse the
+   * composed cache on later launches and skip Build, so the caller persists
+   * these and re-registers them on a cache hit. */
+  internal static Dictionary<string,string> LastCarAliases=new Dictionary<string,string>(StringComparer.Ordinal);
+  internal static Dictionary<string,string> LastPaintAliases=new Dictionary<string,string>(StringComparer.Ordinal);
+  internal static void RegisterLastAliases(){RegisterCarNames(LastCarAliases);RegisterStringAliases(LastPaintAliases);}
+  internal static void WriteAliases(string path){
+   var text=new StringBuilder();foreach(var e in LastCarAliases)text.Append('C').Append('\t').Append(e.Key).Append('\t').Append(e.Value).Append('\n');foreach(var e in LastPaintAliases)text.Append('P').Append('\t').Append(e.Key).Append('\t').Append(e.Value).Append('\n');
+   string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllText(temp,text.ToString(),new UTF8Encoding(false));if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);}catch(IOException){}catch(UnauthorizedAccessException){}finally{if(File.Exists(temp))try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
+  }
+  internal static bool LoadAliases(string path){
+   LastCarAliases=new Dictionary<string,string>(StringComparer.Ordinal);LastPaintAliases=new Dictionary<string,string>(StringComparer.Ordinal);
+   if(!File.Exists(path))return false;
+   try{foreach(string line in File.ReadAllLines(path,new UTF8Encoding(false))){if(line.Length<5||line[1]!='\t')continue;int tab=line.IndexOf('\t',2);if(tab<0)continue;string key=line.Substring(2,tab-2),value=line.Substring(tab+1);if(line[0]=='C')LastCarAliases[key]=value;else if(line[0]=='P')LastPaintAliases[key]=value;}return true;}catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+  }
   static void Need(bool b){if(!b)throw new IOException("Unsupported native localization bank");}
   static int Bucket(string name){uint h=5381;foreach(byte c in Encoding.ASCII.GetBytes(name))h=unchecked(h*33+(uint)(c&~32));return (int)(h&255);}
   static List<string> Strings(byte[] b,int count){Need(b!=null&&b.Length>=8&&BitConverter.ToUInt32(b,0)==3&&BitConverter.ToUInt32(b,4)==2);var result=new List<string>();using(var r=new BinaryReader(new MemoryStream(b),Encoding.Unicode)){r.ReadBytes(8);for(int i=0;i<count;i++){uint n=r.ReadUInt32();Need(n<=100000&&r.BaseStream.Position+n*2<=b.Length);result.Add(Encoding.Unicode.GetString(r.ReadBytes((int)n*2)));}Need(r.BaseStream.Position==b.Length);}return result;}
@@ -78,7 +93,7 @@ namespace ReRiff {
    foreach(string path in paths){if(!path.StartsWith("strings/",StringComparison.Ordinal)||!path.EndsWith(".str",StringComparison.Ordinal))continue;string[] parts=path.Split('/');if(parts.Length!=3)continue;int group=names.IndexOf(parts[1]);if(group<0)continue;var original=Strings(stock(path),counts[group]);var loaded=new Dictionary<string,List<string>>(StringComparer.Ordinal);
     using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);foreach(var token in all.Where(t=>t.Group==group)){string text;SourceInfo source;if(sources.TryGetValue(token.Name,out source)){string sourcePath="strings/"+names[source.Group]+"/"+parts[2];string key=source.Package.Folder+"\n"+sourcePath+"\n"+source.Count;List<string> bank;if(!loaded.TryGetValue(key,out bank)){byte[] custom;bank=Strings(source.Package.Assets.TryGetValue(sourcePath,out custom)?custom:stock(sourcePath),source.Count);loaded.Add(key,bank);}text=bank[source.Index];}else{Need(token.Index>=0);text=original[token.Index];}if(parts[2]=="us.str"){if(token.Name.StartsWith("car_",StringComparison.Ordinal)&&!old.Any(t=>t.Name==token.Name))aliases[token.Name.Substring(4)]=text;else if(paintTokens.Contains(token.Name))paintAliases[token.Name]=text;}byte[] utf16=Encoding.Unicode.GetBytes(text);w.Write(utf16.Length/2);w.Write(utf16);}byte[] data=m.ToArray();output[path]=data;maxima[group]=Math.Max(maxima[group],(uint)data.Length-8);}
    }
-   using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);w.Write(names.Count);for(int i=0;i<names.Count;i++){byte[] name=Encoding.ASCII.GetBytes(i==0?"Common":i==1?"FrontEnd":i==2?"BackEnd":names[i]);w.Write(name.Length);w.Write(all.Count(t=>t.Group==i));w.Write(Math.Max(capacities[i],maxima[i]));w.Write(name);}for(int i=0;i<256;i++)w.Write(all.Where(t=>Bucket(t.Name)==i).Sum(t=>t.Name.Length+2));foreach(var t in all){w.Write(t.Group);w.Write(Encoding.ASCII.GetBytes(t.Name));w.Write((byte)0);}output["strings/tokens.dat"]=m.ToArray();}RegisterCarNames(aliases);RegisterStringAliases(paintAliases);return output;
+   using(var m=new MemoryStream())using(var w=new BinaryWriter(m)){w.Write(3u);w.Write(2u);w.Write(names.Count);for(int i=0;i<names.Count;i++){byte[] name=Encoding.ASCII.GetBytes(i==0?"Common":i==1?"FrontEnd":i==2?"BackEnd":names[i]);w.Write(name.Length);w.Write(all.Count(t=>t.Group==i));w.Write(Math.Max(capacities[i],maxima[i]));w.Write(name);}for(int i=0;i<256;i++)w.Write(all.Where(t=>Bucket(t.Name)==i).Sum(t=>t.Name.Length+2));foreach(var t in all){w.Write(t.Group);w.Write(Encoding.ASCII.GetBytes(t.Name));w.Write((byte)0);}output["strings/tokens.dat"]=m.ToArray();}LastCarAliases=aliases;LastPaintAliases=paintAliases;RegisterCarNames(aliases);RegisterStringAliases(paintAliases);return output;
   }
  }
 }

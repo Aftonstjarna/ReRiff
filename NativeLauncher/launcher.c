@@ -32,7 +32,7 @@
 #define WM_GAME_RUNNING (WM_APP + 2)
 #define WM_STATUS (WM_APP + 3)
 #define WM_PROMPT (WM_APP + 4)
-enum { EXTERNAL=101, FALLBACK, TIMEOUT, POPUP, SAVE, PLAY, LOCAL, EXTERNAL_ONLY, STOP, UPDATE, EXPERIMENTAL, NETWORKING, SKIP_LAUNCHER, AUTO_UPDATE_SKIP, CLOSE_LAUNCHER, CJK_INSTALL, LOGGING, LATIN_INSTALL, UPDATE_DETAILS, LASTFM_ENABLED, LASTFM_PERCENT, LASTFM_LINK, LASTFM_DISCONNECT, LASTFM_SAVE, LASTFM_KEY, LASTFM_SECRET, UNINSTALL, LISTENBRAINZ_TOKEN, LISTENBRAINZ_ENABLED, LISTENBRAINZ_PERCENT, LISTENBRAINZ_SAVE, LISTENBRAINZ_GET_TOKEN, LIBRE_ENABLED, LIBRE_PERCENT, LIBRE_LINK, LIBRE_DISCONNECT, LIBRE_SAVE, LIBRE_CREDENTIAL, GRAPHICS_SAVE, CONTROLS_SAVE, CONTROLS_TRACE, CONTROLS_DEFAULTS, LOG_CATEGORY_BASE=500, CONTROLLER_CAPTURE_BASE=600, KEYBOARD_CAPTURE_BASE=700 };
+enum { EXTERNAL=101, FALLBACK, TIMEOUT, POPUP, SAVE, PLAY, LOCAL, EXTERNAL_ONLY, STOP, UPDATE, EXPERIMENTAL, NETWORKING, SKIP_LAUNCHER, AUTO_UPDATE_SKIP, CLOSE_LAUNCHER, CJK_INSTALL, LOGGING, LATIN_INSTALL, UPDATE_DETAILS, LASTFM_ENABLED, LASTFM_PERCENT, LASTFM_LINK, LASTFM_DISCONNECT, LASTFM_SAVE, LASTFM_KEY, LASTFM_SECRET, UNINSTALL, LISTENBRAINZ_TOKEN, LISTENBRAINZ_ENABLED, LISTENBRAINZ_PERCENT, LISTENBRAINZ_SAVE, LISTENBRAINZ_GET_TOKEN, LIBRE_ENABLED, LIBRE_PERCENT, LIBRE_LINK, LIBRE_DISCONNECT, LIBRE_SAVE, LIBRE_CREDENTIAL, GRAPHICS_SAVE, CONTROLS_SAVE, CONTROLS_TRACE, CONTROLS_DEFAULTS, MODS_APPLY, MODS_DELETE, LANGUAGE_DELETE, LATIN_DELETE, MOD_COMPOSE, LOG_CATEGORY_BASE=500, CONTROLLER_CAPTURE_BASE=600, KEYBOARD_CAPTURE_BASE=700 };
 #include "branding.h"
 
 static WCHAR folder[CAP], ini[CAP], message[1024];
@@ -58,8 +58,8 @@ static BOOL settings_rehash_pending=FALSE;
 static void settings_signature_force(void);
 static BOOL installed_experimental=FALSE, requested_experimental=FALSE;
 static HFONT font,restart_font;
-enum { PAGE_SERVERS, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_LANGUAGES, PAGE_SCROBBLING, PAGE_DIAGNOSTICS, PAGE_COUNT };
-static HWND scrobbling_tabs,launcher_tabs,controls_tabs,latin_checkbox,language_checkbox,checkbox_tooltips,logging_checkbox;
+enum { PAGE_SERVERS, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_MODS, PAGE_LANGUAGES, PAGE_SCROBBLING, PAGE_DIAGNOSTICS, PAGE_COUNT };
+static HWND scrobbling_tabs,launcher_tabs,controls_tabs,latin_checkbox,language_checkbox,language_delete_button,latin_delete_button,checkbox_tooltips,logging_checkbox;
 enum { CONTROLS_CONTROLLER, CONTROLS_KEYBOARD, CONTROLS_HOTKEYS, CONTROLS_PART_COUNT };
 static const WCHAR *log_categories[]={L"launcher",L"connections",L"game",L"text",L"languages",L"localserver",L"update",L"installer",L"python"};
 static const WCHAR *log_labels[]={L"Launcher",L"Connections, network and news",L"Menus, progression and saves",L"Unicode and song metadata",L"Font installation",L"Local server and helper",L"Updates",L"Installer",L"Python setup"};
@@ -74,6 +74,7 @@ static BOOL creating_languages,changing_language,creating_lastfm,creating_listen
 static HWND libre_controls_group[12];static unsigned libre_count;
 static HWND listenbrainz_controls[12];static unsigned listenbrainz_count;
 static HWND lastfm_controls[16];static unsigned lastfm_count;
+static HWND mods_page_controls[8];static unsigned mods_page_count;static BOOL creating_mods;
 static void language_controls(void);
 
 static void path(WCHAR *out, const WCHAR *relative) {
@@ -258,6 +259,7 @@ static int WINAPI launcher_prompt(HWND owner, LPCWSTR text, LPCWSTR title, UINT 
 #include "update_dialog.h"
 
 static BOOL local_server_action(const WCHAR *action);
+static BOOL mod_compose(void);
 static BOOL stop_server(void) {
     if(!is_wine()){WCHAR native[CAP];path(native,L"localserver\\native\\config.json");if(GetFileAttributesW(native)!=INVALID_FILE_ATTRIBUTES)return local_server_action(L"stop");}
     if (is_wine()) {
@@ -381,7 +383,7 @@ static BOOL launch_game(void) {
 static DWORD WINAPI worker(LPVOID parameter) {
     int action=(int)(INT_PTR)parameter;
     BOOL play=action==1;
-    BOOL ok=action==11||action==12?libre_request(action==12):action==10?uninstall_action():action==8||action==9?lfm_request(action==9):action==6?language_action(L"install --pack latin"):action==7?language_action(L"disable --pack latin"):action==4?language_action(L"install"):action==5?language_action(L"disable"):action==3?check_updates():action==2?local_server_action(local_server_state==2?L"stop":local_server_state==1&&local_server_package_current()?L"start":L"install"):action==0?local_server_action(L"status"):TRUE;
+    BOOL ok=action==11||action==12?libre_request(action==12):action==10?uninstall_action():action==8||action==9?lfm_request(action==9):action==6?language_action(L"install --pack latin"):action==7?language_action(L"disable --pack latin"):action==4?language_action(L"install"):action==5?language_action(L"disable"):action==MOD_COMPOSE?mod_compose():action==3?check_updates():action==2?local_server_action(local_server_state==2?L"stop":local_server_state==1&&local_server_package_current()?L"start":L"install"):action==0?local_server_action(L"status"):TRUE;
     if (ok && play) ok=launch_game();
     if (ok && action<2) wcscpy(message,play?L"Game closed.":L"Ready. Singleplayer runs inside the game; configured servers are checked at game startup.");
     log_message(message);
@@ -395,7 +397,7 @@ static void begin(int action) {
     busy=TRUE;libre_action=action==11?8:action==12?9:0;lfm_action=action==8||action==9?action:0;lfm_controls();lb_controls();libre_controls();playing=action==1;checking_update=action==3;changing_language=action>=4&&action<=7;
     EnableWindow(language_checkbox,FALSE);EnableWindow(latin_checkbox,FALSE);EnableWindow(logging_checkbox,FALSE);
     EnableWindow(play_button,FALSE);EnableWindow(save_button,FALSE);EnableWindow(stop_button,FALSE);EnableWindow(update_button,FALSE);EnableWindow(experimental_checkbox,FALSE);
-    SetWindowTextW(status,action==10?L"Removing ReRiff; preserving user data and settings…":action>=8?L"Contacting Last.fm…":action==6?L"Installing and enabling Latin/European fonts...":action==7?L"Disabling Latin/European fonts...":action==4?L"Installing and enabling CJK fonts...":action==5?L"Disabling CJK fonts...":action==3?L"Checking published GitHub releases...":action==2?(local_server_state==2?L"Stopping the local server...":local_server_state==1&&local_server_package_current()?L"Starting the local server...":L"Downloading and installing the optional local server..."):L"Checking server settings...");
+    SetWindowTextW(status,action==10?L"Removing ReRiff; preserving user data and settings…":action==MOD_COMPOSE?L"Composing mods…":action>=8?L"Contacting Last.fm…":action==6?L"Installing and enabling Latin/European fonts...":action==7?L"Disabling Latin/European fonts...":action==4?L"Installing and enabling CJK fonts...":action==5?L"Disabling CJK fonts...":action==3?L"Checking published GitHub releases...":action==2?(local_server_state==2?L"Stopping the local server...":local_server_state==1&&local_server_package_current()?L"Starting the local server...":L"Downloading and installing the optional local server..."):L"Checking server settings...");
     HANDLE thread=CreateThread(NULL,4*1024*1024,worker,(LPVOID)(INT_PTR)action,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
     if (thread) CloseHandle(thread);
     else { progress_set_bar(launcher_progress,0);busy=FALSE;lfm_controls();lb_controls();libre_controls(); EnableWindow(play_button,TRUE);EnableWindow(save_button,TRUE);EnableWindow(stop_button,TRUE);EnableWindow(update_button,TRUE);EnableWindow(experimental_checkbox,TRUE);SetWindowTextW(status,L"Could not start launcher worker."); }
@@ -415,7 +417,7 @@ static HWND control(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,i
             FreeLibrary(theme);
         }
     }
-    if(handle){if(creating_graphics){if(graphics_count<16)graphics_controls[graphics_count++]=handle;}else if(creating_controls){if(controls_page_count[controls_part]<48)controls_page_controls[controls_part][controls_page_count[controls_part]++]=handle;}else if(creating_libre){if(libre_count<12)libre_controls_group[libre_count++]=handle;}else if(creating_listenbrainz){if(listenbrainz_count<12)listenbrainz_controls[listenbrainz_count++]=handle;}else if(creating_lastfm){if(lastfm_count<16)lastfm_controls[lastfm_count++]=handle;}else if(creating_diagnostics){if(diagnostic_count<24)diagnostic_controls[diagnostic_count++]=handle;}else if(creating_languages){if(language_page_count<8)language_page_controls[language_page_count++]=handle;}else if(server_page_count<40)server_page_controls[server_page_count++]=handle;}
+    if(handle){if(creating_graphics){if(graphics_count<16)graphics_controls[graphics_count++]=handle;}else if(creating_controls){if(controls_page_count[controls_part]<48)controls_page_controls[controls_part][controls_page_count[controls_part]++]=handle;}else if(creating_libre){if(libre_count<12)libre_controls_group[libre_count++]=handle;}else if(creating_listenbrainz){if(listenbrainz_count<12)listenbrainz_controls[listenbrainz_count++]=handle;}else if(creating_lastfm){if(lastfm_count<16)lastfm_controls[lastfm_count++]=handle;}else if(creating_diagnostics){if(diagnostic_count<24)diagnostic_controls[diagnostic_count++]=handle;}else if(creating_languages){if(language_page_count<8)language_page_controls[language_page_count++]=handle;}else if(creating_mods){if(mods_page_count<8)mods_page_controls[mods_page_count++]=handle;}else if(server_page_count<40)server_page_controls[server_page_count++]=handle;}
     SendMessageW(handle,WM_SETFONT,(WPARAM)font,TRUE);return handle;
 }
 
@@ -535,6 +537,7 @@ static void reload_log_controls(void) {
 #include "graphics.h"
 #include "controls.h"
 #include "gamepad_prompts.h"
+#include "mods.h"
 
 static void reload_settings_controls(void) {
     graphics_reload();
@@ -585,6 +588,7 @@ static void select_launcher_page(void){
     static int previous_page=-1;
     int page=(int)SendMessageW(launcher_tabs,TCM_GETCURSEL,0,0);BOOL languages=page==PAGE_LANGUAGES;BOOL controls=page==PAGE_CONTROLS;
     BOOL reload_controls=controls&&previous_page!=PAGE_CONTROLS;
+    BOOL reload_mods=page==PAGE_MODS&&previous_page!=PAGE_MODS;
     previous_page=page;
     BOOL lastfm=page==PAGE_SCROBBLING&&SendMessageW(scrobbling_tabs,TCM_GETCURSEL,0,0)==0;
     BOOL listenbrainz=page==PAGE_SCROBBLING&&SendMessageW(scrobbling_tabs,TCM_GETCURSEL,0,0)==1;
@@ -604,14 +608,16 @@ static void select_launcher_page(void){
     for(int p=0;p<CONTROLS_PART_COUNT;p++)for(unsigned i=0;i<controls_page_count[p];i++)ShowWindow(controls_page_controls[p][i],(controls&&p==cpart)?SW_SHOW:SW_HIDE);
     for(unsigned i=0;i<language_page_count;i++)ShowWindow(language_page_controls[i],languages?SW_SHOW:SW_HIDE);
     for(unsigned i=0;i<diagnostic_count;i++)ShowWindow(diagnostic_controls[i],page==PAGE_DIAGNOSTICS?SW_SHOW:SW_HIDE);
+    for(unsigned i=0;i<mods_page_count;i++)ShowWindow(mods_page_controls[i],page==PAGE_MODS?SW_SHOW:SW_HIDE);
     for(unsigned i=0;i<lastfm_count;i++)ShowWindow(lastfm_controls[i],lastfm?SW_SHOW:SW_HIDE);
     for(unsigned i=0;i<listenbrainz_count;i++)ShowWindow(listenbrainz_controls[i],listenbrainz?SW_SHOW:SW_HIDE);
     for(unsigned i=0;i<libre_count;i++)ShowWindow(libre_controls_group[i],libre?SW_SHOW:SW_HIDE);
     if(page==PAGE_SCROBBLING){SetFocus(scrobbling_tabs);return;}
     if(controls&&reload_controls)controls_reload();
     if(page==PAGE_DIAGNOSTICS)controls_trace_reload();
+    if(reload_mods)mods_reload();
     if(controls){SetFocus(cpart==CONTROLS_HOTKEYS?controls_first:cpart==CONTROLS_CONTROLLER?controls_controller_bindings[0]:controls_keyboard_first);return;}
-    SetFocus(page==PAGE_GRAPHICS?graphics_resolution:page==PAGE_DIAGNOSTICS?logging_checkbox:languages?language_checkbox:external);
+    SetFocus(page==PAGE_GRAPHICS?graphics_resolution:page==PAGE_DIAGNOSTICS?logging_checkbox:page==PAGE_MODS?mods_list:languages?language_checkbox:external);
 }
 static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
     if(event==WM_ERASEBKGND){RECT area;GetClientRect(hwnd,&area);FillRect((HDC)wp,&area,GetSysColorBrush(COLOR_BTNFACE));return TRUE;}
@@ -624,7 +630,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         SetWindowLongPtrW(hwnd,GWL_STYLE,GetWindowLongPtrW(hwnd,GWL_STYLE)|WS_CLIPCHILDREN);
         rr_brand_icon(hwnd);
         window=hwnd;font=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-        INITCOMMONCONTROLSEX common={sizeof(common),ICC_TAB_CLASSES|ICC_WIN95_CLASSES|ICC_PROGRESS_CLASS|ICC_BAR_CLASSES};InitCommonControlsEx(&common);
+        INITCOMMONCONTROLSEX common={sizeof(common),ICC_TAB_CLASSES|ICC_WIN95_CLASSES|ICC_PROGRESS_CLASS|ICC_BAR_CLASSES|ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&common);
         checkbox_tooltips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,NULL,
             WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,
             CW_USEDEFAULT,CW_USEDEFAULT,hwnd,NULL,GetModuleHandleW(NULL),NULL);
@@ -635,6 +641,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         TCITEMW tab={0};tab.mask=TCIF_TEXT;tab.pszText=L"Servers";SendMessageW(launcher_tabs,TCM_INSERTITEMW,0,(LPARAM)&tab);
         tab.pszText=L"Graphics";SendMessageW(launcher_tabs,TCM_INSERTITEMW,PAGE_GRAPHICS,(LPARAM)&tab);
         tab.pszText=L"Controls";SendMessageW(launcher_tabs,TCM_INSERTITEMW,PAGE_CONTROLS,(LPARAM)&tab);
+        tab.pszText=L"Mods";SendMessageW(launcher_tabs,TCM_INSERTITEMW,PAGE_MODS,(LPARAM)&tab);
         tab.pszText=L"Languages";SendMessageW(launcher_tabs,TCM_INSERTITEMW,PAGE_LANGUAGES,(LPARAM)&tab);
         tab.pszText=L"Scrobbling";SendMessageW(launcher_tabs,TCM_INSERTITEMW,PAGE_SCROBBLING,(LPARAM)&tab);
         tab.pszText=L"Diagnostics";SendMessageW(launcher_tabs,TCM_INSERTITEMW,PAGE_DIAGNOSTICS,(LPARAM)&tab);
@@ -722,8 +729,10 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         SendMessageW(controls_tabs,TCM_SETCURSEL,CONTROLS_CONTROLLER,0);
         creating_controls=TRUE;controls_create();creating_controls=FALSE;
         creating_languages=TRUE;
-        language_checkbox=control(L"BUTTON",L"CJK fonts",BS_AUTOCHECKBOX|WS_TABSTOP,22,26,590,32,CJK_INSTALL);
-        latin_checkbox=control(L"BUTTON",L"Latin/European fonts",BS_AUTOCHECKBOX|WS_TABSTOP,22,68,590,32,LATIN_INSTALL);
+        language_checkbox=control(L"BUTTON",L"CJK fonts",BS_AUTOCHECKBOX|WS_TABSTOP,22,26,440,32,CJK_INSTALL);
+        language_delete_button=control(L"BUTTON",L"Delete",WS_TABSTOP,470,26,140,32,LANGUAGE_DELETE);
+        latin_checkbox=control(L"BUTTON",L"Latin/European fonts",BS_AUTOCHECKBOX|WS_TABSTOP,22,68,440,32,LATIN_INSTALL);
+        latin_delete_button=control(L"BUTTON",L"Delete",WS_TABSTOP,470,68,140,32,LATIN_DELETE);
         restart_note(L"Restart required",22,116,590);
         creating_languages=FALSE;
         creating_diagnostics=TRUE;
@@ -736,6 +745,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         control(L"BUTTON",L"Uninstall ReRiff",WS_TABSTOP,242,290,200,32,UNINSTALL);
         restart_note(L"Restart required",22,260,590);
         creating_diagnostics=FALSE;
+        creating_mods=TRUE;mods_create();creating_mods=FALSE;
         creating_lastfm=TRUE;
         lfm_account=control(L"STATIC",L"No Last.fm account linked",0,22,26,590,28,0);
         control(L"STATIC",L"API key",0,22,64,140,28,0);
@@ -801,6 +811,8 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         checkbox_help(experimental_checkbox,L"Use beta releases for updates.");
         checkbox_help(language_checkbox,L"CJK fonts for names, metadata, leaderboards and pause screens. Restart required.");
         checkbox_help(latin_checkbox,L"Latin/European font support. Restart required.");
+        checkbox_help(language_delete_button,L"Remove the installed CJK fonts from the game.");
+        checkbox_help(latin_delete_button,L"Remove the installed Latin/European fonts from the game.");
         checkbox_help(logging_checkbox,L"Write diagnostic logs for the selected categories; existing logs are kept. Restart required.");
         for(unsigned i=0;i<LOG_CATEGORY_COUNT;i++)
             checkbox_help(log_checkboxes[i],L"Include this category in diagnostic logging. Restart required.");
@@ -829,6 +841,8 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         switch (LOWORD(wp)) {
         case GRAPHICS_SAVE: if(!busy)graphics_save_settings();break;
         case CONTROLS_SAVE: if(!busy)controls_save_settings();break;
+        case MODS_APPLY: if(!busy)mods_apply();break;
+        case MODS_DELETE: if(!busy)mods_delete();break;
         case CONTROLS_TRACE: if(!busy){BOOL ok=controls_trace_toggle();SetWindowTextW(status,ok?L"Camera diagnostic trace setting saved. Restart the game to apply.":L"Could not save the camera trace setting.");}break;
         case CONTROLS_DEFAULTS: if(!busy){int part=(int)SendMessageW(controls_tabs,TCM_GETCURSEL,0,0);if(part==CONTROLS_KEYBOARD)controls_keyboard_defaults();else if(part==CONTROLS_CONTROLLER)controls_controller_defaults();}break;
         case CLOSE_LAUNCHER:
@@ -864,6 +878,8 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
             }
             case LATIN_INSTALL:begin(SendMessageW(latin_checkbox,BM_GETCHECK,0,0)==BST_CHECKED?6:7);break;
             case CJK_INSTALL:begin(SendMessageW(language_checkbox,BM_GETCHECK,0,0)==BST_CHECKED?4:5);break;
+            case LANGUAGE_DELETE:if(!busy&&launcher_prompt(window,L"Remove the CJK fonts from the game?",L"Delete CJK fonts",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){language_remove(L"cjk");language_controls();SetWindowTextW(status,L"CJK fonts removed.");}break;
+            case LATIN_DELETE:if(!busy&&launcher_prompt(window,L"Remove the Latin/European fonts from the game?",L"Delete Latin fonts",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){language_remove(L"latin");language_controls();SetWindowTextW(status,L"Latin/European fonts removed.");}break;
             case NETWORKING: {
                 /* Same saved mode as the native in-game toggle. Do not save
                  * unrelated, possibly unfinished edits or clear server URLs. */

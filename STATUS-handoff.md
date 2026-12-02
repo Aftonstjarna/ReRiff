@@ -11,8 +11,6 @@ page for cross-repo context.
 
 - **Stable:** `1.4.9`. **Beta:** `1.5.0-beta.10` (client prerelease + the
   `ghcr.io/aftonstjarna/reriff:experimental` container image). Both published.
-- **Deferred:** `1.4.10` stable security backport (deliberately separate from the
-  1.5.0-beta line).
 - The exact-3D-model occluder pass is complete and **QA level 4** (verified live
   on Gackt - Vanilla and other tracks; no side pop-in, no road-surface culling).
 - WP1–WP5 (workspace safety, server security, native-launcher security/stability,
@@ -20,6 +18,13 @@ page for cross-repo context.
 - The pre-stable optimization pass (launcher/game/search) is implemented in
   Wave 1 (native) and Wave 2 (managed); **release-build 3-run medians are still
   needed** before any stable promotion.
+- Startup work is **committed to `reriff/experimental-client`** (see "Local
+  installed game state"): song hashing is parallelized across cores
+  (`song_sync.h`), the car/livery compose pass runs once per Apply in the
+  launcher (compose cache + `.stat`-on-reuse), the launcher gained a **Mods**
+  enable/disable tab (`mods.h`) with multi-select and Delete, and the composed
+  car/paint name aliases persist across cache hits. PATTY confirmed live; Wine
+  timing medians not measured.
 - The analysis-dump diagnostics (`TempoTrace`/`SectionTrace`) live on
   `codex/analysis-dump` and are installed locally, opt-in and off by default.
 
@@ -59,18 +64,22 @@ page for cross-repo context.
 Installed client is **development builds**, version marker `1.5.0-beta.9`:
 
 - `ReRiff.Notify.dll` = `1001e737…` (exact-OBB occluder dev build, QA 4)
-- `ReRiff.ClientConfig.dll` = `2ef0e30c…` (delay-signed analysis-dump build)
-- `ReRiff-Launcher.exe` = `ee675fa9…`, `ReRiff-Updater.exe` = `fe1b432a…`
+- `ReRiff.ClientConfig.dll` = `b3ea1cb5…` (signed build with the compose cache,
+  `.stat`-on-reuse and persisted car-name aliases; still contains the opt-in
+  analysis hooks)
+- `ReRiff-Launcher.exe` = `47e0f238…` (Mods tab with multi-select/Delete/progress
+  + parallelized song hashing); `ReRiff-Updater.exe` = `fe1b432a…` (unchanged)
+- `localserver/ReRiff-ClientHost` = `ad3689be…` (adds the `mod-compose` action)
 - `client.ini` enables `trace_sections=1` and `trace_tempo=true`
   (analysis-dump active); dumps go to `analysis-dump/`.
 - The game is Riff Racer `1.2.8`, Steam app `351990`.
 
-The diagnostics are for behavioral recovery and are off by default; they do not
-change analysis values. Use `scripts/dev-install-client.py --component notify`
-to iterate the native DLL without replacing the diagnostic `ClientConfig.dll`
-(the script refuses to replace it unless `--force`). Installing a published
-beta.10 client will replace the diagnostic `ClientConfig.dll` with the signed
-release build (which also contains the opt-in hooks).
+The diagnostics are opt-in and off by default; they do not change analysis
+values. The previous diagnostic `ClientConfig.dll` (`2ef0e30c…`) and previous
+launcher (`ee675fa9…`) are backed up under `.bak/versions/`. Use
+`scripts/dev-install-client.py --component notify` to iterate the native DLL
+without replacing the `ClientConfig.dll` (the script refuses to replace a
+diagnostic build unless `--force`).
 
 ## What shipped in `1.5.0-beta.10`
 
@@ -100,6 +109,10 @@ explicitly accept any regression over 10%.
 - **Wave 2 (managed, done, level 2):** `ModArchiveCache` `.stat` fast path,
   picker search `UnreadableFolders` vs `LimitReached` fix (removes the 1.8 s
   rebuild storm), cached shuffle signature, `Singleplayer` per-class cache.
+- **Startup follow-ups (done, level 2, unmeasured):** parallelized song hashing
+  (`song_sync.h`), car/livery compose cache (unchanged mods skip the
+  decompress+compose+hash pass), `.stat` sidecar materialized on reuse, launcher
+  **Mods** enable/disable tab (`mods.h`).
 - **Still needed:** the actual timing measurements + a driving replay.
 
 ## Decisions
@@ -130,7 +143,7 @@ explicitly accept any regression over 10%.
 | --- | --- | --- | --- |
 | Occluder (exact 3D model bounds) | 4 | `getModelExtents` OBB + 3D chunk locator; verified live on Gackt - Vanilla and multiple tracks; no side pop-in or road-surface culling | None (shipped in beta.10) |
 | Visual retention 0–10 | 4 | Tiers logged at 10/1/5; road, props, nodes, ramps and buildings retained | Destructible coverage still track-dependent |
-| Custom car names | 4 | PATTY visible in the garage | Confirm 1967 "Baby" in the garage |
+| Custom car names | 4 | PATTY visible in the garage; aliases persist across compose-cache hits | Confirm 1967 "Baby" in the garage |
 | LB/RB tab switching | 4 | Chart and Recent Tracks switch with the controller | None |
 | Shuffle bag | 4 | No-repeat bag consumed and refilled; current track excluded | None |
 | Steam virtual keyboard | 4 | Bazzite 45: works in Steam Gaming Mode | Not in KDE desktop mode; desktop players need a physical keyboard |
@@ -141,6 +154,7 @@ explicitly accept any regression over 10%.
 | Server security | 1 | 21 unit tests (paths, headers, local status, admin gating, redaction, request bounds) | Container smoke pending |
 | CI supply-chain hardening | 1 | SHA-pinned Node 24 actions; split container publish; digest-pinned bases; Dependabot; 7 native + 5 Python suites added | None |
 | Pre-stable optimization (wave 1 & 2) | 2 | Zig `-Wall -Wextra -Werror` builds; 6 launcher + 7 client native regressions; `ModArchiveCacheSmoke`, `PickerSearchSmoke`, singleplayer cache checks pass | Cold/warm timing medians not measured |
+| Startup follow-ups (parallel hash, compose cache, Mods tab) | 2 | Zig `-Wall -Wextra -Werror` builds; `test_song_cache`/`test_song_sync`/`test_performance_cache`/`test_mods` + launcher regressions pass under Proton wine; `CarSlotsSmoke`/`LiveryMergeSmoke` pass; real-fixture compose harness writes alias sidecar `C pat PATTY` | Wine timing medians not measured |
 
 QA levels are defined in `AGENTS.md`. A level-1 or level-2 pass does not close a
 visual or gameplay bug.
@@ -149,14 +163,14 @@ visual or gameplay bug.
 
 1. Measure the **release-build 3-run medians** required by the optimization gate
    (`docs/agents/stable-release-optimization.md`) — launcher cold/warm start,
-   game launch/load, mod/font init, music search index, payload size.
+   game launch/load, mod/font init, music search index, payload size. The
+   startup follow-ups (parallel hashing, compose cache, Mods tab) are built and
+   installed locally; measure warm launcher/game start against that install.
 2. Finish the **screenshots** for the beta.10 launcher (`launcher.png`,
    `updates.png`, `controls.png`, `graphics.png`) — the user is supplying these;
    photo-mode and retention shots are already wired into README + wiki.
 3. Decide the **release.yml publish/draft gate** (currently auto-publishes on any
    `VERSION` push, and `launcher` maps to `stable`).
-4. Prepare the **`1.4.10` stable security backport** on a dedicated 1.4.x branch
-   (only after fixes are complete and explicitly approved).
 
 ## Risks and limits
 
@@ -182,11 +196,14 @@ visual or gameplay bug.
 - `ExperimentalMenu/string_alias.h` — car and paint-token aliases.
 - `ClientConfig/CarModComposer.cs` / `CarModStrings.cs` — paint tokens, aliases.
 - `ClientConfig/NativePickerSearch.cs` — shuffle bag, picker snapshot.
-- `ClientConfig/ModArchiveCache.cs` — mod archive cache (stat fast path).
+- `ClientConfig/ModArchiveCache.cs` — mod archive cache (`.stat` fast path, compose receipts).
+- `ClientConfig/ModCarCache.cs` / `LiveryModComposer.cs` — car/livery composition + compose cache.
 - `ClientConfig/Singleplayer.cs` — singleplayer storage/class cache.
 - `ClientConfig/HudToggle.cs` — managed HUD toggle/set-visible/query.
 - `NativeLauncher/launcher.c` / `auto_update.h` / `update_dialog.h` — launcher,
   two-phase update, popout window.
+- `NativeLauncher/mods.h` — launcher Mods enable/disable tab.
+- `NativeLauncher/song_sync.h` — song identity sync, parallelized hashing.
 - `NativeLauncher/command_line.h` / `staging_temp.h` / `https_url.h` — WP3 helpers.
 - `NativeLauncher/xinput_proxy.c` / `controls.h` — controller remap, LB/RB.
 - `RELEASE-NOTES.md` — beta.10 notes and history.
