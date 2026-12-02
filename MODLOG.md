@@ -18,11 +18,14 @@
   and a layout that no longer overlaps the status/progress footer.
 - Persist composed car/paint name aliases next to the car cache and re-register
   them on a compose-cache hit, so custom names such as PATTY survive reuse.
+- Link `ModCompose.cs` and the managed compose classes into the net45
+  `InstallerPatcher.csproj`; the Windows launcher runs `--mod-compose` through
+  `ReRiff-Patcher.exe`, and the project lists compile items explicitly.
 - Checks: client and launcher `-Wall -Wextra -Werror` builds; `test_mods`,
   `test_song_cache`, `test_song_sync`, `test_performance_cache` under Proton
-  wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; net45 `ModArchiveCacheSmoke` build;
-  real-fixture compose harness writes the alias sidecar (`C pat PATTY`);
-  `git diff --check`.
+  wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; net45 `InstallerPatcher` and
+  `ModArchiveCacheSmoke` builds; real-fixture compose harness writes the alias
+  sidecar (`C pat PATTY`); `git diff --check`.
 - QA level: 2 for the compose/launcher changes; PATTY confirmed in the live
   garage (level 4).
 

@@ -15,7 +15,7 @@
 - Persist the composed car and paint name aliases next to the car cache and re-register them on a cache hit, so custom names such as PATTY survive cache reuse. Caches written before the sidecar existed recompose once to regenerate it.
 - Tidy the launcher Mods page: the list, Apply/Delete and "Restart required" no longer overlap the status/progress footer, and the progress bar shows the host's compose progress.
 - Refresh the README and wiki launcher screenshots.
-- Validation: client and launcher `-Wall -Wextra -Werror` builds; `test_mods`, `test_song_cache`, `test_song_sync`, `test_performance_cache` under Proton wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; the net45 `ModArchiveCacheSmoke` build; and the real-fixture compose harness (alias sidecar `C pat PATTY`).
+- Validation: client and launcher `-Wall -Wextra -Werror` builds; `test_mods`, `test_song_cache`, `test_song_sync`, `test_performance_cache` under Proton wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; the net45 `InstallerPatcher` and `ModArchiveCacheSmoke` builds; and the real-fixture compose harness (alias sidecar `C pat PATTY`).
 
 # ReRiff 1.5.0-beta.10 — Occluder bounds, update window and performance pass
 

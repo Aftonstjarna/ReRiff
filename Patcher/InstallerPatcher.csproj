@@ -14,11 +14,21 @@
     <Compile Include="CoreArtwork.cs" />
     <Compile Include="Uninstall.cs" />
     <Compile Include="ModsVfs.cs" />
+    <Compile Include="ModCompose.cs" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Runtime.Serialization" />
     <PackageReference Include="dnlib" Version="4.4.0" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net45" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../ClientConfig/ModArchiveCache.cs" Link="ModArchiveCache.cs" />
+    <Compile Include="../ClientConfig/ModCarCache.cs" Link="ModCarCache.cs" />
+    <Compile Include="../ClientConfig/LiveryModComposer.cs" Link="LiveryModComposer.cs" />
+    <Compile Include="../ClientConfig/CarModComposer.cs" Link="CarModComposer.cs" />
+    <Compile Include="../ClientConfig/CarModStrings.cs" Link="CarModStrings.cs" />
+    <Compile Include="../ClientConfig/CarSlotRegistry.cs" Link="CarSlotRegistry.cs" />
+    <Compile Include="../ClientConfig/NativeCarConfig.cs" Link="NativeCarConfig.cs" />
   </ItemGroup>
   <ItemGroup><Compile Include="../Shared/Logging.cs" Link="Logging.cs" /><Compile Include="../Shared/ConfigFiles.cs" Link="ConfigFiles.cs" /></ItemGroup>
 </Project>
