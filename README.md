@@ -72,10 +72,18 @@ leaderboards, ghosts and asset mods.
 - Built-in Last.fm, ListenBrainz and experimental Libre.fm scrobbling.
 - Independent one-click CJK and Latin/European Noto font packs.
 
-![ReRiff launcher with server settings](docs/images/reriff-launcher.png)
+![ReRiff launcher — server settings](docs/images/Launcher-main.png)
 
-Launcher screenshot from a beta build; the current stable release is **1.4.9**.
+Launcher screenshots from a beta build; the current stable release is **1.4.9**.
 Hover over checkboxes for explanations.
+
+| Graphics | Controls |
+| --- | --- |
+| ![Launcher graphics settings](docs/images/Launcher-graphics.png) | ![Launcher controller bindings](docs/images/Launcher-controls.png) |
+
+| Mods | Scrobbling |
+| --- | --- |
+| ![Launcher mod management](docs/images/Launcher-mods.png) | ![Launcher scrobbling settings](docs/images/Launcher-scrobbling.png) |
 
 ## Install
 
