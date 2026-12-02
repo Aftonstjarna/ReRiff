@@ -65,7 +65,7 @@ Do not skip a test and report only a caveat.
 - Graphics, culling, free look and photo mode: wiki
   [Graphics](https://github.com/Aftonstjarna/ReRiff/wiki/Graphics).
 - Original-game reconstruction and patch findings: wiki
-  [Original game research](https://github.com/Aftonstjarna/ReRiff/wiki/Original-game-research)
+  [Original-game reconstruction](https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Decomp)
   and the [Research notes](https://github.com/Aftonstjarna/ReRiff/wiki/Research).
 - In-game settings and controls: wiki
   [Launcher and in-game settings](https://github.com/Aftonstjarna/ReRiff/wiki/Launcher-and-in-game-settings).

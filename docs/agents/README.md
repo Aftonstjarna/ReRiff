@@ -29,7 +29,7 @@ Research notes live in the wiki [Research notes](https://github.com/Aftonstjarna
 | Leaderboards and ghosts | [Leaderboards and ghosts](https://github.com/Aftonstjarna/ReRiff/wiki/Leaderboards-and-ghosts) |
 | Progression and balance | [Progression and balance](https://github.com/Aftonstjarna/ReRiff/wiki/Progression-and-balance) |
 | Build, release, repository history | [Building and releasing](https://github.com/Aftonstjarna/ReRiff/wiki/Building-and-releasing) |
-| Original-game reconstruction, Linux port, research | [Original game research](https://github.com/Aftonstjarna/ReRiff/wiki/Original-game-research) |
+| Original-game reconstruction, Linux port, research | [Original-game reconstruction](https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Decomp) |
 | Proton and runtime tests | [Proton runtime tests](https://github.com/Aftonstjarna/ReRiff/wiki/Proton-runtime-tests) |
 | Troubleshooting | [Troubleshooting](https://github.com/Aftonstjarna/ReRiff/wiki/Troubleshooting) |
 | Audio analysis and M4A | [Audio analysis and M4A](https://github.com/Aftonstjarna/ReRiff/wiki/Audio-analysis-and-M4A) |

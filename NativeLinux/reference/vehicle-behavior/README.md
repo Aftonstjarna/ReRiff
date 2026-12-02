@@ -10,4 +10,5 @@ Microsoft x86 CLR, not by the C++ implementation under test. The row layouts
 are defined by that writer and `test_vehicle_behavior.cpp`. Every test group
 must be complete; the reader also checks the capture hash before comparing.
 
-See [recovery details and regeneration](https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Native-Linux-Physics-recovery).
+Regenerate the capture with `../OriginalVehicleCapture.cs` and re-run
+`test_vehicle_behavior.cpp`.

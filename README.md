@@ -221,7 +221,7 @@ Never share your `client.ini`, which can contain account credentials.
 Hosting a server or contributing code? See the wiki's
 [server administration](https://github.com/Aftonstjarna/ReRiff/wiki/Server-administration),
 [build and release](https://github.com/Aftonstjarna/ReRiff/wiki/Building-and-releasing),
-and [original-game research](https://github.com/Aftonstjarna/ReRiff/wiki/Original-game-research)
+and [original-game reconstruction](https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Decomp)
 guides.
 
 ReRiff is MIT licensed. Bundled dependencies retain their own licenses; see

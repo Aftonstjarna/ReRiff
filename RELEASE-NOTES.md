@@ -544,9 +544,8 @@
 ### Build dependency security
 
 - Update build-only Pillow to 13.0.0 and fontTools to 4.60.2, including the
-  experimental image-build workflows. These address the dependency advisories
-  recorded in https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Security-triage-2026-11-16; they are not client runtime
-  Python dependencies.
+  experimental image-build workflows. These address build-dependency advisories
+  in Pillow and fontTools; they are not client runtime Python dependencies.
 
 ### Validation and known limitations
 
