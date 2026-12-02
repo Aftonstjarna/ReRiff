@@ -25,6 +25,10 @@ page for cross-repo context.
   enable/disable tab (`mods.h`) with multi-select and Delete, and the composed
   car/paint name aliases persist across cache hits. PATTY confirmed live; Wine
   timing medians not measured.
+- The beta.10 launcher tab screenshots are refreshed in the README
+  (`docs/images/Launcher-*.png`, commit `3b2c7b5`) and the wiki (`e6b5ead`:
+  Launcher, Graphics, Last.fm and Mods pages). The popout **Updates…** window
+  shot is still missing.
 - The analysis-dump diagnostics (`TempoTrace`/`SectionTrace`) live on
   `codex/analysis-dump` and are installed locally, opt-in and off by default.
 
@@ -47,10 +51,12 @@ page for cross-repo context.
 ## Branches and worktrees
 
 - `reriff/main` — default branch, latest stable (`1.4.9`).
-- `reriff/experimental-client` — beta client line (HEAD `de21bc5`).
+- `reriff/experimental-client` — beta client line (HEAD `3b2c7b5`; includes the
+  compose cache, launcher Mods tab, parallelized song hashing and refreshed
+  launcher screenshots).
 - `reriff/experimental-server` — beta server/container line, tree-identical to
   `reriff/experimental-client` (HEAD `73a8179`).
-- `codex/stabilization` — primary working branch; worktree
+- `codex/stabilization` — primary working branch (HEAD `3b2c7b5`); worktree
   `/var/home/afton/.dev/ReRiff-worktrees/stabilization` (checked out here).
 - `codex/server-security` — server working branch; worktree
   `/var/home/afton/.dev/ReRiff-worktrees/server-security`.
@@ -166,9 +172,8 @@ visual or gameplay bug.
    game launch/load, mod/font init, music search index, payload size. The
    startup follow-ups (parallel hashing, compose cache, Mods tab) are built and
    installed locally; measure warm launcher/game start against that install.
-2. Finish the **screenshots** for the beta.10 launcher (`launcher.png`,
-   `updates.png`, `controls.png`, `graphics.png`) — the user is supplying these;
-   photo-mode and retention shots are already wired into README + wiki.
+2. Capture the popout **Updates…** window screenshot — the launcher tab shots
+   are already wired into the README and wiki.
 3. Decide the **release.yml publish/draft gate** (currently auto-publishes on any
    `VERSION` push, and `launcher` maps to `stable`).
 
