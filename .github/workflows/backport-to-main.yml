@@ -1,0 +1,104 @@
+name: Backport to Main
+
+on:
+  pull_request:
+    branches:
+      - reriff/experimental-client
+    types: [closed, labeled]
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Commit or PR merge commit SHA from reriff/experimental-client to cherry-pick to reriff/main
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  backport:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       contains(github.event.pull_request.labels.*.name, 'backport:main'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: reriff/main
+          fetch-depth: 0
+
+      - name: Cherry-pick change and validate repo rules
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SHA: ${{ github.event.inputs.commit_sha }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$INPUT_SHA"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            TARGET_SHA="$PR_MERGE_SHA"
+          fi
+          if [ -z "$TARGET_SHA" ]; then
+            echo "Missing commit SHA to backport" >&2
+            exit 1
+          fi
+
+          git fetch origin reriff/main reriff/experimental-client "$TARGET_SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          SHORT_SHA="$(git rev-parse --short=8 "$TARGET_SHA")"
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_NUMBER" ]; then
+            BACKPORT_BRANCH="backport/reriff-main-pr-${PR_NUMBER}"
+            PR_TITLE="Backport #${PR_NUMBER} (${SHORT_SHA}) to reriff/main"
+          else
+            BACKPORT_BRANCH="backport/reriff-main-${SHORT_SHA}"
+            PR_TITLE="Backport ${SHORT_SHA} to reriff/main"
+          fi
+
+          BASE_SHA="$(git rev-parse HEAD)"
+          git checkout -B "$BACKPORT_BRANCH" origin/reriff/main
+
+          PARENT_COUNT="$(git rev-list --parents -n 1 "$TARGET_SHA" | awk '{print NF - 1}')"
+          if [ "$PARENT_COUNT" -ge 2 ]; then
+            git cherry-pick -x -m 1 "$TARGET_SHA"
+          else
+            git cherry-pick -x "$TARGET_SHA"
+          fi
+
+          if git diff --name-only "$BASE_SHA"..HEAD | grep -qx 'VERSION'; then
+            echo "Refusing backport: VERSION file changed during cherry-pick to reriff/main." >&2
+            exit 1
+          fi
+
+          if [ -f scripts/check_repo_rules.py ]; then
+            PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_repo_rules.py
+          fi
+          if [ -f scripts/test_repo_rules.py ]; then
+            PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_repo_rules.py
+          fi
+
+          git push --force-with-lease origin "HEAD:$BACKPORT_BRANCH"
+          echo "BACKPORT_BRANCH=$BACKPORT_BRANCH" >> "$GITHUB_ENV"
+          echo "PR_TITLE=$PR_TITLE" >> "$GITHUB_ENV"
+          echo "TARGET_SHA=$TARGET_SHA" >> "$GITHUB_ENV"
+
+      - name: Open or reuse backport PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          EXISTING="$(gh pr list --base reriff/main --head "$BACKPORT_BRANCH" --state open --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            echo "Backport PR #${EXISTING} already open for ${BACKPORT_BRANCH}"
+            exit 0
+          fi
+          gh pr create \
+            --base reriff/main \
+            --head "$BACKPORT_BRANCH" \
+            --title "$PR_TITLE" \
+            --body "Automated backport of commit \`${TARGET_SHA}\` from \`reriff/experimental-client\` to \`reriff/main\`."
