@@ -28,6 +28,8 @@ on:
       - 'scripts/test_prestige_artwork.py'
       - 'scripts/test_multiplayer_transport.py'
       - 'scripts/test_progression_discovery.py'
+      - 'scripts/check_repo_rules.py'
+      - 'scripts/test_repo_rules.py'
       - 'Progression/**'
       - 'images/reriff-prestige-achievement.png'
       - 'packaging/core/**'
@@ -61,6 +63,8 @@ on:
       - 'scripts/test_prestige_artwork.py'
       - 'scripts/test_multiplayer_transport.py'
       - 'scripts/test_progression_discovery.py'
+      - 'scripts/check_repo_rules.py'
+      - 'scripts/test_repo_rules.py'
       - 'Progression/**'
       - 'images/reriff-prestige-achievement.png'
       - 'packaging/core/**'
@@ -98,6 +102,8 @@ jobs:
           done
       - name: Verify circular prestige artwork
         run: |
+          python scripts/check_repo_rules.py
+          python scripts/test_repo_rules.py
           python -m pip install Pillow==13.0.0
           python scripts/test_prestige_artwork.py
       - name: Build managed client helpers
