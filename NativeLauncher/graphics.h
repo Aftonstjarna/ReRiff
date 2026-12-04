@@ -1,6 +1,6 @@
 #include "graphics_settings.h"
 /* Graphics are client-side settings; keep them in the game's client.ini. */
-static HWND graphics_resolution,graphics_mode,graphics_aa,graphics_scale,graphics_recent,graphics_save,graphics_culling,graphics_retention,graphics_retention_value,graphics_bloom,graphics_dof;
+static HWND graphics_resolution,graphics_mode,graphics_aa,graphics_framerate,graphics_scale,graphics_recent,graphics_save,graphics_culling,graphics_retention,graphics_retention_value,graphics_bloom,graphics_dof;
 static const WCHAR *graphics_file(void){static WCHAR file[CAP];path(file,L"client.ini");return file;}
 static void graphics_choice(HWND box,const WCHAR *text,LPARAM value){
     LRESULT index=SendMessageW(box,CB_ADDSTRING,0,(LPARAM)text);
@@ -38,12 +38,19 @@ static void graphics_reload(void){
     }
     SendMessageW(graphics_bloom,BM_SETCHECK,graphics_bool_default(L"bloom")?BST_CHECKED:BST_UNCHECKED,0);
     SendMessageW(graphics_dof,BM_SETCHECK,graphics_bool_default(L"depth_of_field")?BST_CHECKED:BST_UNCHECKED,0);
+    int fps=rr_framerate_limit(file);
+    graphics_select(graphics_framerate,(LPARAM)fps);
+    if(fps>0&&graphics_value(graphics_framerate)!=(LPARAM)fps){
+        WCHAR label[32];_snwprintf(label,32,L"%d FPS",fps);
+        graphics_choice(graphics_framerate,label,(LPARAM)fps);
+        graphics_select(graphics_framerate,(LPARAM)fps);
+    }
     graphics_select(graphics_scale,GetPrivateProfileIntW(L"graphics",L"ui_scale",0,file));
     graphics_select(graphics_recent,GetPrivateProfileIntW(L"graphics",L"recent_tracks_limit",0,file));
 }
 static BOOL graphics_save_settings(void){
-    LPARAM resolution=graphics_value(graphics_resolution),mode=graphics_value(graphics_mode),scale=graphics_value(graphics_scale),limit=graphics_value(graphics_recent);
-    if(resolution==CB_ERR||mode==CB_ERR||scale==CB_ERR||limit==CB_ERR)return FALSE;
+    LPARAM resolution=graphics_value(graphics_resolution),mode=graphics_value(graphics_mode),framerate=graphics_value(graphics_framerate),scale=graphics_value(graphics_scale),limit=graphics_value(graphics_recent);
+    if(resolution==CB_ERR||mode==CB_ERR||SendMessageW(graphics_framerate,CB_GETCURSEL,0,0)==CB_ERR||scale==CB_ERR||limit==CB_ERR)return FALSE;
     WCHAR width[16],height[16],size[16],recent[16],retention[16];
     _snwprintf(width,16,L"%u",LOWORD(resolution));_snwprintf(height,16,L"%u",HIWORD(resolution));
     _snwprintf(size,16,L"%ld",(long)scale);_snwprintf(recent,16,L"%ld",(long)limit);
@@ -57,6 +64,7 @@ static BOOL graphics_save_settings(void){
         &&(!graphics_retention||WritePrivateProfileStringW(L"graphics",L"visual_retention",retention,file))
         &&WritePrivateProfileStringW(L"graphics",L"bloom",SendMessageW(graphics_bloom,BM_GETCHECK,0,0)==BST_CHECKED?L"true":L"false",file)
         &&WritePrivateProfileStringW(L"graphics",L"depth_of_field",SendMessageW(graphics_dof,BM_GETCHECK,0,0)==BST_CHECKED?L"true":L"false",file)
+        &&rr_save_framerate_limit(file,(int)framerate)
         &&WritePrivateProfileStringW(L"graphics",L"ui_scale",size,file)
         &&WritePrivateProfileStringW(L"graphics",L"recent_tracks_limit",recent,file);
     SetWindowTextW(status,ok?L"Graphics settings saved. Restart the game to apply changes.":L"Could not save all graphics settings. Please try again.");return ok;

@@ -1,3 +1,135 @@
+## 2026-12-03 - Refactor Graphics menu into declarative row table + add UI tick simulator
+
+- `ExperimentalMenu/ui_item_helpers.h`: add typed `static inline` accessors wrapping native `elUIItem` / `gaMenu` offsets (`ui_item_id`, `ui_item_x`/`y`, `ui_item_set_size`, `ui_item_shortcut`, `ui_item_confirm_mask`, `ui_item_set_nav`/`ui_item_set_vertical_nav`, `ui_item_add_to_screen`/`remove_from_screen`, `ui_menu_focus_id`, `ui_menu_keep_focus`) included before UI headers in `ExperimentalMenu/engine_menu.c`.
+- `ExperimentalMenu/graphics_aa_menu.h`, `ExperimentalMenu/graphics_scroll.h`, `ExperimentalMenu/recent_limit_menu.h`:
+  - Replace hardcoded 6-row switch blocks, manual arrays, and Y-offset math with a single declarative `graphics_rows[]` table (`GraphicsRowSpec` / `GraphicsRowState`, `GFX_ROW_RESOLUTION`/`SELECTOR`/`TOGGLE`/`SLIDER`) that derives Y layout, closed Up/Down navigation with Apply, input/shortcut masks, focus colours, selector `ui_menu_keep_focus`, toggle release focus restoration (`graphics_restore_focus_id`), dynamic scrolling (`GRAPHICS_MAX_DIRECTIONS`), dirty/discard checks, and cleanup automatically.
+  - Deduplicate Recent Tracks selector creation into shared `make_graphics_selector` (using optional `subtitle`), leaving state/persistence callbacks in `recent_limit_menu.h`.
+- `ExperimentalMenu/vsync.h`: call `vsync_ensure_timer_period()` inside `vsync_set_framerate_limit()` when configuring a capped framerate instead of lazily loading `winmm.dll` inside `vsync_pace_unlocked()`.
+- `ExperimentalMenu/test_engine.c`: add an `elUIScreen::tick` / `FUN_00447cd0` / `FUN_004459b0` / `FUN_004441e0` press-hold-release state-machine simulator (`sim_screen_tick`) and verify focus retention across Framerate, Fullscreen, Recent Tracks, Resolution, and Antialiasing.
+- Checks: formatted all touched files with `clang-format`; built `ReRiff.Notify.dll` and all 6 test executables cleanly with Zig 0.14.1 (`-Wall -Wextra -Werror`); Proton 11 Wine runs passed (`PASS`, exit 0) for `test_vsync.exe`, `test_save_prompt.exe`, `xvfb-run -a` `test_ui_scale.exe`, `test_main_scale.exe`, `test_display_modes.exe`, and `test_engine.exe` against `Game.exe` (`2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`).
+- QA level: 2 (native DLL/test builds and Proton 11 Wine/`xvfb-run` regression runs; local Steam binary left untouched until requested).
+
+## 2026-12-03 - Fix keyboard & D-Pad Left/Right focus loss on Graphics arrow selectors
+
+- Root cause (`elUIItem::vtable[+0x68]` `FUN_00447cd0` & `elUIItem::vtable[+0x5c]` `FUN_004441e0`): Left/Right shortcut activation pressed the arrow sprite (bit 2 focusable at `+0x174`), unfocusing the row's center label via `FUN_00448ed0`; on key/D-Pad release, `FUN_004441e0` reset the arrow back to state `0`, dropping screen focus to `-1` and clearing the row's `256`/`512` shortcut masks.
+- `ExperimentalMenu/graphics_aa_menu.h`:
+  - Add `graphics_keep_focus()` and invoke it after Left/Right arrow handling for `FRAMERATE`, `FULLSCREEN`, `RECENT TRACKS`, and `RESOLUTION` (delegated `1`/`2` -> `RESOLUTION_FOCUS_ID`), re-asserting center-label focus before release resets the arrow.
+  - Clear the default Confirm/A mask (`[item + 72] = 0`) in `make_graphics_selector` and on `resolution_hover`, and fix `resolution_hover`'s stale Up-link (`[39]`) to point to `Apply` (`3`) with `Left/Right` links set to `-1`.
+- `ExperimentalMenu/recent_limit_menu.h`: clear `[item + 72] = 0` on `recent_limit_label`, `recent_limit_left`, and `recent_limit_right`.
+- `ExperimentalMenu/test_engine.c`: verify `[18] == 0` and focus retention after Left/Right activations on `RESOLUTION`, `FULLSCREEN`, `FRAMERATE`, and `RECENT TRACKS`.
+- Checks: formatted touched files with `clang-format`; built `ReRiff.Notify.dll`, `test_vsync.exe`, `test_save_prompt.exe`, and `test_engine.exe` cleanly with Zig 0.14.1 (`-Wall -Wextra -Werror`); Proton 11 Wine runs passed (`PASS`, exit 0) for `test_vsync.exe`, `test_save_prompt.exe`, and `xvfb-run -a` `test_engine.exe` against `Game.exe` (`2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`); installed updated `ReRiff.Notify.dll` to local Steam directory.
+- QA level: 2 (native DLL/test builds, binary-guard verification, Proton 11 Wine/`xvfb-run` regression runs, and Steam install; live keyboard/D-Pad check left to local user testing).
+
+## 2026-12-03 - Replace VSync toggle with resolution-style Framerate selector and frame limiter
+
+- `NativeLauncher/graphics_settings.h`: replace `rr_vsync_enabled`/`rr_save_vsync_enabled` with `rr_framerate_limit`/`rr_save_framerate_limit` (`[graphics] framerate_limit` = `vsync` / `unlocked` / integer `30..1000`, migrating legacy `[graphics] vsync` when `framerate_limit` is unset and clearing it on save).
+- `ExperimentalMenu/engine_menu.c`, `ExperimentalMenu/vsync.h`: add `vsync_fps_cap`, `vsync_get_framerate_limit`, `vsync_set_framerate_limit`, lazy `winmm.dll` `timeBeginPeriod(1)` resolution helper `vsync_ensure_timer_period()`, and QPC+`Sleep(1)`/spin frame-cap pacing in `vsync_pace_unlocked` (preserving `0.25 ms` floor when Unlocked, shader time alignment at `+0x4cc`, `device + 0x2c` animation sync, and 60Hz-equivalent UI hold-repeat).
+- `ExperimentalMenu/graphics_aa_menu.h`, `ExperimentalMenu/graphics_scroll.h`: convert the `VSYNC` toggle row to the resolution-style `FRAMERATE` `< value >` arrow selector (`Refresh rate` / `60 FPS` / `120 FPS` / `144 FPS` / `240 FPS` / `Unlocked`, `FRAMERATE_CONTROL_ID = 1610`, `FRAMERATE_LEFT_ID = 1611`, `FRAMERATE_RIGHT_ID = 1612`), preserve custom INI FPS caps with monotonic stepping, update 6-row navigation/scrolling (`GRAPHICS_DIRECTION_COUNT = 15`), and only trigger a D3D9 device reset when switching between `Refresh rate` (VSync ON) and capped/unlocked (VSync OFF).
+- `NativeLauncher/graphics.h`, `NativeLauncher/launcher.c`: replace the `VSync` checkbox with the `Framerate` dropdown (`Refresh rate (VSync)`, `60 FPS`, `120 FPS`, `144 FPS`, `240 FPS`, `Unlocked`, plus custom INI FPS values) and handle `CB_ERR == -1` cleanly on save via `CB_GETCURSEL`.
+- Tests & checks: updated `ExperimentalMenu/test_vsync.c`, `ExperimentalMenu/test_engine.c`, `ExperimentalMenu/test_save_prompt.c`, and `NativeLauncher/test_lastfm.c`; formatted touched `ExperimentalMenu/` files with `clang-format`; built `ReRiff.Notify.dll`, `ReRiff-Launcher.exe`, `ReRiff-Updater.exe`, `ReRiff-Setup.exe`, and all 6 test binaries cleanly with Zig 0.14.1 (`-Wall -Wextra -Werror`); Proton 11 Wine runs exited 0 (`PASS`) for `test_vsync.exe`, `test_save_prompt.exe`, and `xvfb-run -a` runs of `test_display_modes.exe`, `test_ui_scale.exe`, `test_engine.exe` (verified against `Game.exe` SHA-256 `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`), and `NativeLauncher/test_lastfm.exe`.
+- QA level: 2 (full native client/launcher builds, real-`Game.exe` binary-guard check, and Proton 11 Wine/`xvfb-run` regression runs; interactive in-game test left to local Steam install).
+
+## 2026-12-03 - Fix unlocked-FPS animations and menu hold-repeat with VSync disabled
+
+- `ExperimentalMenu/vsync.h`:
+  - Sync `*(float *)(device + 0x2c)` (`wsGraphicsDevice::m_fDeviceFPS`) to `1.0f / period` inside `vsync_frame_period` (and restore `1.0f / orig` when VSync is re-enabled) so `wsVisual3dContext::updateAnimation` (`RVA 0x1153a0`) and `wsAnimationBlender::update` (`RVA 0x16e350`) step `.anim.bdae` and skeletal blend animations (`building_fans_1`, `sky_lights`, `trackside_3_scroll`, turbines) in real time instead of 60Hz-per-frame speed.
+  - Detour `elUIScreen::tick` (`RVA 0x8ec40`) with `vsync_ui_screen_tick` to accumulate `clamped_dt * 60.0f` per `elUIScreen` instance (`VSYNC_UI_SLOTS = 16`) when VSync is off, pacing the integer repeat countdown (`[screen + 0x30]`, `RVA 0x8f10e` / `0x8f3e2`) at 60Hz real-time cadence.
+  - Extend `validate_vsync()` to verify the five additional `Game.exe` instruction sequences (`0x91b44`, `0x1153a0`, `0x8ec40`, `0x8f10e`, `0x8f3e2`).
+- `ExperimentalMenu/test_vsync.c`: add `wsGraphicsDevice + 0x2c` sync / 300-FPS vs 60-FPS animation integration checks, `vsync_ui_screen_tick` multi-framerate hold-repeat tests (VSync ON/OFF, 600 FPS, 30 FPS, release/re-press reset, `skip_input`, simultaneous direction+item, held item activation), and extended `validate_vsync()` synthetic PE checks.
+- Checks: formatted `ExperimentalMenu/vsync.h` and `ExperimentalMenu/test_vsync.c` with `clang-format`; built `ReRiff.Notify.dll`, `test_vsync.exe`, and `test_engine.exe` cleanly with Zig 0.14.1 (`-Wall -Wextra -Werror`); Proton 11 Wine runs passed for `test_vsync.exe` and `xvfb-run -a` `test_engine.exe` against real `Game.exe` (SHA-256 `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`).
+- QA level: 2 (native DLL/test builds, real-`Game.exe` binary-guard check, and Wine unit/repeat tests; in-game visual verification left to local user testing).
+
+## 2026-12-03 - Add VSync toggle (in-game Graphics menu, launcher, native D3D9 + QPC pacing)
+
+- `NativeLauncher/graphics_settings.h`: add `rr_vsync_enabled` (default `true`) and `rr_save_vsync_enabled` for `[graphics] vsync` in `client.ini`.
+- `ExperimentalMenu/vsync.h`, `ExperimentalMenu/antialiasing.h`, `ExperimentalMenu/display_modes.h`, `ExperimentalMenu/engine_menu.c`:
+  - Override `D3DPRESENT_PARAMETERS.PresentationInterval` (`D3DPRESENT_INTERVAL_DEFAULT` vs `D3DPRESENT_INTERVAL_IMMEDIATE`) in `aa_reset`/`aa_reset_ex`, attach `aa_attach()` on startup or mode reset when VSync is off, trigger startup reset via `display_restore_startup()` when current backend interval (`+0x1ec`) differs from configured setting, and bypass `FUN_004a1cd0` (`Display::requestCase2`) early-out when only VSync changed.
+  - Detour render-thread software refresh pacer (`base + 0xa1528` -> `0xa17c5`) when VSync is off to pace via QPC with a `0.25 ms` floor, adjust shader time (`+0x4cc`), and feed per-slot measured delta time (`0.25..100 ms`) through `wsGraphicsDevice::vtable[5]` (`base + 0x5fbf58`).
+- `ExperimentalMenu/graphics_aa_menu.h`, `ExperimentalMenu/graphics_scroll.h`: add 6th Graphics menu row (`VSYNC` toggle, `VSYNC_CONTROL_ID`), dirty tracking, save/apply reset, and 6-row reel layout (`GRAPHICS_ROW_COUNT = 6`, `GRAPHICS_DIRECTION_COUNT = 13`).
+- `NativeLauncher/graphics.h`, `NativeLauncher/launcher.c`: add `VSync` checkbox (default checked) and tooltip to the launcher Graphics tab.
+- Tests & checks: added `ExperimentalMenu/test_vsync.c` (and registered in `.github/workflows/client-checks.yml`), updated `test_engine.c`, `test_save_prompt.c`, and `NativeLauncher/test_lastfm.c`. Formatted touched `ExperimentalMenu/` files with `clang-format`. Built `ReRiff.Notify.dll`, `ReRiff-Launcher.exe`, and 8 native test binaries cleanly with Zig 0.14.1 (`-Wall -Wextra -Werror`); Proton 11 Wine runs passed for `test_vsync.exe`, `test_save_prompt.exe`, `test_display_modes.exe`, `test_ui_scale.exe`, `test_main_scale.exe`, `test_engine.exe` (verified against `Game.exe` SHA-256 `2d1af8a01ec6b1e3477ff6dbe4a44895828e2ac71449344fec9d7d99e87a58e2`), and `NativeLauncher/test_lastfm.exe` (`test_antialiasing.exe` compiled cleanly and stopped at `LoadLibraryW(L"d3d9.dll")` in the headless sandbox).
+- QA level: 2 (DLL/launcher builds, binary-guard verification against `Game.exe`, and Wine/xvfb unit/integration tests; live in-game FPS measurement left to local user testing).
+
+## 2026-12-03 - Split race_culling.h into focused sub-headers
+
+- Decompose the 2,961-line `ExperimentalMenu/race_culling.h` unity header into
+  six focused modules included in order by a 342-line `race_culling.h` umbrella:
+  `race_culling_state.h` (state, exports, `race_culling_force_custom`),
+  `race_culling_occluder.h` (polyline locator, segment/OBB intersection,
+  building occluders), `race_culling_chunks.h` (road mesh splitting, crossing
+  culling, prewarm), `race_culling_patches.h` (`gaTrackStrip_ctor_blob.h`
+  relocation, retention patches, `install_race_culling`), `race_culling_props.h`
+  (prop/ramp snapshots and block trimming), and `race_culling_signs.h` (side
+  type-6 sign strips).
+- Formatted all 7 headers with `clang-format` 22.1.8 (`SortIncludes: Never`).
+- Checks: `ReRiff.Notify.dll` (`scripts/build-windows-launcher.py --component
+  client`) and 6 `ExperimentalMenu` regressions (`test_prop_retention`,
+  `test_retention_trim`, `test_track_pool`, `test_sign_strips`, `test_menu`,
+  `test_photo_hud`) compiled cleanly with Zig 0.14.1 (`-Wall -Wextra -Werror`);
+  Proton 11 Wine runs passed for `test_prop_retention.exe`,
+  `test_retention_trim.exe`, `test_track_pool.exe`, and `test_photo_hud.exe`
+  (`test_sign_strips.exe` fails at line 102 because `race_culling_sign_tick`
+  has an existing early return and is not in `client-checks.yml`).
+- QA level: 2 (structural refactor verified by clean DLL build and Wine tests).
+
+## 2026-12-03 - Deduplicate nlohmann/json.hpp across ServerSync and NativeLinux
+
+- Remove the duplicate `NativeLinux/third_party/nlohmann/json.hpp` and
+  `NativeLinux/third_party/nlohmann/LICENSE.MIT` copies; keep
+  `ServerSync/third_party/json.hpp` and `ServerSync/third_party/LICENSE.MIT`
+  as the single canonical vendored copy (preserving Docker/AppImage/Windows
+  server license packaging paths unchanged).
+- Point `NativeLinux/native_common.hpp`, `NativeLinux/Makefile`, and
+  `NativeLinux/third_party/README.md` at `../ServerSync/third_party/json.hpp`.
+- Checks: `g++ -std=c++17` builds of `ServerSync/catalog.cpp` and
+  `ServerSync/news.cpp`, `make -C NativeLinux` targets (`reriff-reference`,
+  `test-vehicle-behavior`), and `make -C Decomp test-matching` +
+  `test-matching` execution (`Exact comparison and IL header/exception-section
+  regressions passed`).
+- QA level: 2 (C++ compilation and matching regression verified).
+
+## 2026-12-03 - Hide close-range intersecting foreign road chunks
+
+- `ExperimentalMenu/race_culling.h`:
+  - Remove the pre-`59b42be` `distance > 180.0f` floor, the `±160`-block `race_chunk_near_player` guard, and the `i == nearest || distance < 2.0f` 3D-overlap protections that forced intersecting foreign track surface chunks (and their rails) visible whenever they crossed close to the car.
+  - With 3D-matched `race_occluder_block` (`race_occluder_locate_block`), protect the player's drivable road via `[block - 24, block + 48)` (`RACE_CHUNK_PROTECT_BEHIND`/`RACE_CHUNK_PROTECT_AHEAD`) and require the containing chunk to stay within 100 m of `race_occluder_pos` before hiding any foreign chunk.
+  - Replace the sparse 8-sample point check (`40 m` vertical window) with 3D segment-to-segment corridor intersection (`race_occluder_segment_hit` / `race_occluder_chunk_crosses`, `11 m` horizontal radius + `3 m` hysteresis, `8 m` vertical clearance + `3 m` hysteresis) against `race_occluder_track` while skipping segments within `RACE_CHUNK_SEAM_GAP` (`24` blocks) of the tested chunk so continuous road seams never self-intersect and overhead loops stay visible.
+  - Update `race_culling_force_custom()` to re-invoke `race_culling_visual(rail, 1)` when a previously hidden chunk rail becomes visible again.
+- `ExperimentalMenu/test_prop_retention.c`:
+  - Update chunk protection/hiding checks for close-range crossings (`distance = 0..300 m`), add `race_occluder_chunk_crosses()` coverage (mid-segment perpendicular crossings, loop arms, high overpasses, parallel tracks, seam exclusion, hysteresis), and add end-to-end `race_culling_road_chunks_apply()` checks.
+- Checks: `clang-format` 22.1.8, Zig 0.14.1 (`-Wall -Wextra -Werror`) builds of `ReRiff.Notify.dll` (`scripts/build-windows-launcher.py --component client`) and `test_prop_retention.c` / `test_menu.c` / `test_retention_trim.c` / `test_track_pool.c`, plus Proton 11 Wine execution of `test_prop_retention.exe`, `test_retention_trim.exe`, and `test_track_pool.exe` (`PASS`; `test_menu.exe` window creation skipped/failed in headless sandbox without display).
+- QA level: 2 (native build and Wine unit/culling regressions pass; live in-game replay verification pending).
+
+## 2026-12-02 - Close server _User/admin auth holes and fix rr_random_hex bounds
+
+- `vendor/riffapi-local-extended/riffapi-local.py`:
+  - `include_pointers()` now passes loaded pointer targets through `redact_object()`, and `is_user_class()` checks `safe_component(cls) == "_User"` so pointers to `_User` and sanitized class aliases (such as `@User`) cannot bypass secret redaction; `query_class()` also redacts `_User` records before `where`/`order` evaluation so queries cannot oracle `sessionToken` or password hashes.
+  - Protect `/classes/_User` (and `/batch` operations targeting `_User` or sanitized aliases) from unauthenticated and cross-user writes: `POST /classes/_User` returns 403 (`code: 206`), `PUT`/`DELETE /classes/_User/<id>` require a matching `X-Parse-Session-Token` (constant-time comparison), direct writes to `passwordHash`/`passwordSalt`/`sessionToken` are rejected with 403, self-password updates are PBKDF2-SHA256 hashed, and username collisions are rejected. Added `DELETE /admin/api/classes/<cls>/<id>` and updated `admin.html` to delete through the admin API.
+  - Guard Parse `$regex` queries with `is_safe_regex()` (rejecting nested quantifiers, quantified alternations, lookarounds, backreferences, large repeat bounds, and excessive unbounded quantifiers) plus a 4096-char value cap to prevent ReDoS stalls.
+  - Redact sensitive query-string parameters (`password`, `token`, `secret`, `key`, plus `where` on `/login` and `_User` paths) in `_log_request()` so standalone `riffapi-local.py` never writes `/login` passwords into `data/requests.log`.
+- `STATUS-handoff.md`: replace literal local home/Steam paths with placeholders (`<worktrees>/...`, `<Steam>/...`).
+- `.clang-format`: add root `.clang-format` matching `NativeLinux/.clang-format` with `SortIncludes: Never` (also added to `riffracer-customs` and `RiffRacer-SaveEditor`); ran `clang-format` 22.1.8 across 107 files in `ExperimentalMenu/` (excluding generated `gaTrackStrip_ctor_blob.h`), 37 clean files in `riffracer-customs/LiveryMaker/` (preserving 2 files with uncommitted edits), and 10 files in `RiffRacer-SaveEditor/src/`; retired clean stale worktrees (`ReRiff-audit-fixes`, `beta4-car-package-fix`, `client-beta-124`, `riffracer-customs-audit-fixes`).
+- `docker/server.py`, `LinuxRuntime/serve.py`, `compose.yaml`, `docker/server.env.example`:
+  - Default `RERIFF_ADMIN_LOCAL_BYPASS` to `0` (opt-in only) so host-networked container deployments behind a reverse proxy or tunnel fail closed on loopback.
+  - Even when `RERIFF_ADMIN_LOCAL_BYPASS=1` is enabled (or on the launcher-owned local server in `LinuxRuntime/serve.py`), loopback bypass is refused if any proxy forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`) is present or `Host` is not a loopback address.
+- `NativeLauncher/staging_temp.h`:
+  - Fix `rr_random_hex()` writing `2 * min(hex_chars, 16)` WCHARs instead of `min(hex_chars, 32)` WCHARs, which overflowed caller buffers whenever `hex_chars < 32`. Now handles even/odd lengths up to 32, rejects `NULL`, and requests only `(count + 1) / 2` random bytes.
+- Checks: `scripts.test_server_identity` + `scripts.test_local_server_lan` (25 tests: 24 pass, 1 skipped without LAN interface in sandbox), `scripts/test_server_routing.py` (4/4 pass), `Progression` (33/33 pass), `docs/tests/test_auth.py` and `docs/tests/test_ops.py` against live Waitress (pass), `packaging/test_*.py` (46 pass, 7 release-build skips), `scripts/test_client_update.py` (19/19 pass), Zig 0.14.1 `-Wall -Wextra -Werror` builds of `NativeLauncher/test_python_runtime.c`, all launcher components (`scripts/build-windows-launcher.py --component all`), `ReRiff.Notify.dll` (`--component client`), and all 39 `ExperimentalMenu/test_*.c` regressions, a native Linux UBSan/exact-allocation harness for `rr_random_hex()` across lengths 0..64 (pass), `riffracer-customs/LiveryMaker` `make all test` in `customs-anylinux-builder` (all 15 test suites pass), and `RiffRacer-SaveEditor` Zig Windows + Linux builds and `test-save`/`test-checkpoint` (pass).
+- QA level: 2 (unit/integration and native compilation verified; Windows/Wine execution of `test_python_runtime.exe` and live container smoke pending).
+
+## 2026-12-02 - Keep the portable car-slot runtime inert on pre-ReRiff servers
+
+- `CarSaveRuntime` disables portable identity migration for the session when the
+  loaded save has no isolated checkpoint (`path==null`), instead of throwing.
+  A legacy server predates ReRiff isolation, so there is no envelope to carry
+  identities; the original car/origin fallback runs and the session continues,
+  leaving the native save untouched.
+- Add the missing `ConfigFiles` stub to `CarSaveRuntimeSmoke`; the legacy opt-in
+  read was referenced but not compiled into the test.
+- Checks: net45 x86 `CarSaveRuntimeSmoke` build and run under Proton wine
+  (PASS, including the legacy-with-checkpoint refusal); net40
+  `ClientConfig.csproj` build. In-game legacy-server confirmation pending.
+
 ## 2026-12-01 - Cache the mod compose pass, parallelize song hashing and add the launcher Mods tab
 
 - `ModArchiveCache` now writes the `.stat` sidecar on receipt-digest reuse, so a
