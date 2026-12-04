@@ -163,6 +163,118 @@ class ServerIdentityTests(unittest.TestCase):
         self.assertEqual(client.post('/logout', headers={'X-Parse-Session-Token': second}).status_code, 200)
         self.assertEqual(client.get('/users/me', headers={'X-Parse-Session-Token': second}).status_code, 404)
 
+    def test_include_pointers_and_queries_redact_user_secrets(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        login = client.get('/login?username=alice&password=secret')
+        self.assertEqual(login.status_code, 200)
+        uid = login.json['objectId']
+        token = login.json['sessionToken']
+        for cls_name in ('_User', '@User'):
+            created = client.post('/classes/Score', json={
+                'SongID': 'ptr-song',
+                'owner': {'__type': 'Pointer', 'className': cls_name, 'objectId': uid},
+            })
+            self.assertEqual(created.status_code, 200)
+        included = client.get('/classes/Score?include=owner')
+        self.assertEqual(included.status_code, 200)
+        self.assertEqual(len(included.json['results']), 2)
+        for row in included.json['results']:
+            self.assertEqual(row['owner']['username'], 'alice')
+            for field in backend.SECRET_USER_FIELDS:
+                self.assertNotIn(field, row['owner'])
+        text = included.get_data(as_text=True)
+        self.assertNotIn(token, text)
+        for field in backend.SECRET_USER_FIELDS:
+            self.assertNotIn(field, text)
+        # Sanitized aliases to _User must redact and where-queries cannot probe secrets.
+        for response in (
+                client.get('/classes/@User'),
+                client.get('/classes/@User/' + uid)):
+            self.assertEqual(response.status_code, 200)
+            body_text = response.get_data(as_text=True)
+            self.assertNotIn(token, body_text)
+            for field in backend.SECRET_USER_FIELDS:
+                self.assertNotIn(field, body_text)
+        oracle = client.get('/classes/_User?where=' + json.dumps({'sessionToken': token}))
+        self.assertEqual(oracle.status_code, 200)
+        self.assertEqual(oracle.json['results'], [])
+
+    def test_user_class_protects_against_unauthenticated_and_cross_user_writes(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        alice = client.get('/login?username=alice&password=secret').json
+        bob = client.get('/login?username=bob&password=other').json
+        alice_id, alice_tok = alice['objectId'], alice['sessionToken']
+        bob_id, bob_tok = bob['objectId'], bob['sessionToken']
+        # Unauthenticated direct writes (including sanitized @User alias) are rejected.
+        for cls_name in ('_User', '@User'):
+            self.assertEqual(client.post('/classes/' + cls_name, json={'username': 'evil', 'password': 'pw'}).status_code, 403)
+            self.assertEqual(client.put('/classes/' + cls_name + '/' + alice_id, json={'password': 'hacked'}).status_code, 403)
+            self.assertEqual(client.delete('/classes/' + cls_name + '/' + alice_id).status_code, 403)
+        # Cross-user writes with another user's session token are rejected.
+        self.assertEqual(client.put('/classes/_User/' + alice_id, json={'displayName': 'hijack'},
+                                    headers={'X-Parse-Session-Token': bob_tok}).status_code, 403)
+        self.assertEqual(client.delete('/classes/_User/' + alice_id,
+                                       headers={'X-Parse-Session-Token': bob_tok}).status_code, 403)
+        # Batch writes targeting _User are also rejected without the target user's session.
+        batch = client.post('/batch', json={'requests': [
+            {'method': 'POST', 'path': '/classes/_User', 'body': {'username': 'batch-evil'}},
+            {'method': 'PUT', 'path': '/classes/_User/' + alice_id, 'body': {'password': 'hacked'}},
+            {'method': 'DELETE', 'path': '/classes/_User/' + alice_id},
+        ]})
+        self.assertEqual(batch.status_code, 200)
+        for item in batch.json:
+            self.assertIn('error', item)
+            self.assertEqual(item['error']['code'], 206)
+        # Authenticated self-update cannot tamper with internal auth fields or steal another username.
+        for field in ('passwordHash', 'passwordSalt', 'sessionToken'):
+            self.assertEqual(client.put('/classes/_User/' + alice_id, json={field: 'forged'},
+                                        headers={'X-Parse-Session-Token': alice_tok}).status_code, 403)
+        self.assertEqual(client.put('/classes/_User/' + alice_id, json={'username': 'bob'},
+                                    headers={'X-Parse-Session-Token': alice_tok}).status_code, 400)
+        # Authenticated self-update works for normal fields and hashes password changes.
+        self.assertEqual(client.put('/classes/_User/' + alice_id,
+                                    json={'displayName': 'Alice', 'password': 'new-secret'},
+                                    headers={'X-Parse-Session-Token': alice_tok}).status_code, 200)
+        stored = json.loads((self.data / 'classes/_User' / (alice_id + '.json')).read_text())
+        self.assertEqual(stored['displayName'], 'Alice')
+        self.assertNotIn('password', stored)
+        self.assertEqual(client.get('/login?username=alice&password=secret').status_code, 403)
+        refreshed_tok = client.get('/login?username=alice&password=new-secret').json['sessionToken']
+        # Revoked session cannot delete after logout.
+        self.assertEqual(client.post('/logout', headers={'X-Parse-Session-Token': refreshed_tok}).status_code, 200)
+        self.assertEqual(client.delete('/classes/_User/' + alice_id,
+                                       headers={'X-Parse-Session-Token': refreshed_tok}).status_code, 403)
+        # Self-delete with active session succeeds, and admin delete endpoint works.
+        self.assertEqual(client.delete('/classes/_User/' + bob_id,
+                                       headers={'X-Parse-Session-Token': bob_tok}).status_code, 200)
+        self.assertFalse((self.data / 'classes/_User' / (bob_id + '.json')).exists())
+        self.assertEqual(client.delete('/admin/api/classes/_User/' + alice_id).status_code, 200)
+        self.assertFalse((self.data / 'classes/_User' / (alice_id + '.json')).exists())
+
+    def test_regex_rejects_backtracking_patterns_and_request_log_redacts_login_query(self):
+        backend = self._backend()
+        client = backend.app.test_client()
+        self.assertEqual(client.post('/classes/Score', json={'SongID': 'a' * 40 + '!', 'Title': 'Rock Anthem'}).status_code, 200)
+        # Normal substring/anchored regex still works.
+        normal = client.get('/classes/Score?where=' + json.dumps({'Title': {'$regex': '^rock.*anthem$', '$options': 'i'}}))
+        self.assertEqual(normal.status_code, 200)
+        self.assertEqual(len(normal.json['results']), 1)
+        # Pathological backtracking patterns are rejected immediately without hanging.
+        for bad in ('(a+)+$', '(a|aa)+$', '([a-z]+)*$', '(a+)\\1', '(?=a+b)a+', 'a{1,500}', 'a+a+a+a+b'):
+            with self.subTest(pattern=bad):
+                self.assertFalse(backend.is_safe_regex(bad))
+                resp = client.get('/classes/Score', query_string={'where': json.dumps({'SongID': {'$regex': bad}})})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json['results'], [])
+        # Standalone request logging must never write /login passwords into requests.log.
+        resp = client.get('/login?username=alice&password=SUPER_SECRET_PASSWORD')
+        self.assertEqual(resp.status_code, 200)
+        log_text = Path(backend.LOG_FILE).read_text(encoding='utf-8')
+        self.assertNotIn('SUPER_SECRET_PASSWORD', log_text)
+        self.assertIn('password=[redacted]', log_text)
+
     def test_path_traversal_is_rejected(self):
         backend = self._backend()
         client = backend.app.test_client()

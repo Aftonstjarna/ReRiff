@@ -4,7 +4,7 @@ CXXFLAGS += -std=c++17 -Wall -Wextra -Wpedantic -Werror -ffp-contract=off
 OUT ?= ../build/native-linux
 SDL_CFLAGS ?= $(shell pkg-config --cflags sdl3 2>/dev/null || echo -I../build/native-deps/SDL3-3.2.0/include)
 SDL_LIBS ?= $(shell pkg-config --libs sdl3 2>/dev/null || echo -l:libSDL3.so.0)
-CORE = archive.hpp native_common.hpp third_party/nlohmann/json.hpp
+CORE = archive.hpp native_common.hpp ../ServerSync/third_party/json.hpp
 SONG = $(CORE) native_song.hpp track_math.hpp
 SCENE = $(SONG) native_assets.hpp native_scene.hpp playback.hpp
 REFERENCE ?= reference/vehicle-behavior

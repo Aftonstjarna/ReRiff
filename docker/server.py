@@ -11,10 +11,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'packaging'))
 from logging_policy import TimestampWriter
 
 ROOT = Path(__file__).resolve().parent.parent
+PROXY_FORWARD_HEADERS = (
+    'Forwarded',
+    'X-Forwarded-For',
+    'X-Forwarded-Host',
+    'X-Forwarded-Proto',
+    'X-Real-IP',
+    'CF-Connecting-IP',
+    'True-Client-IP',
+)
+
+
+def is_loopback_host(host):
+    value = (host or '').strip().lower()
+    if not value:
+        return False
+    if value.startswith('['):
+        end = value.find(']')
+        if end == -1:
+            return False
+        name = value[1:end]
+        rest = value[end + 1:]
+        if rest and (not rest.startswith(':') or not rest[1:].isdigit()):
+            return False
+        return name == '::1'
+    name, sep, port = value.partition(':')
+    if sep and not port.isdigit():
+        return False
+    return name in ('127.0.0.1', 'localhost')
 
 
 def create_app(data_dir=None, public_url=None, lan_url=None, log_dir=None, trace_enabled=True,
-               file_origins=None):
+               file_origins=None, local_admin_bypass=None):
     spec = importlib.util.spec_from_file_location('riffserver', ROOT/'server/riffapi-local.py')
     backend = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(backend)
@@ -50,14 +78,23 @@ def create_app(data_dir=None, public_url=None, lan_url=None, log_dir=None, trace
         except TypeError:
             return False
 
-    def local_admin_bypass():
-        value = os.environ.get('RERIFF_ADMIN_LOCAL_BYPASS', '1').strip().lower()
-        return value not in ('0', 'false', 'no', 'off')
+    def allow_local_admin_bypass():
+        if local_admin_bypass is not None:
+            return bool(local_admin_bypass)
+        value = os.environ.get('RERIFF_ADMIN_LOCAL_BYPASS', '0').strip().lower()
+        return value in ('1', 'true', 'yes', 'on')
+
+    def is_direct_loopback():
+        if request.remote_addr not in ('127.0.0.1', '::1'):
+            return False
+        if not is_loopback_host(request.host):
+            return False
+        return not any(header in request.headers for header in PROXY_FORWARD_HEADERS)
 
     def require_admin():
         if request.path != '/admin' and not request.path.startswith('/admin/'):
             return
-        if local_admin_bypass() and request.remote_addr in ('127.0.0.1', '::1'):
+        if allow_local_admin_bypass() and is_direct_loopback():
             return
         expected_token = os.environ.get('RERIFF_ADMIN_TOKEN', '')
         supplied_token = request.headers.get('X-ReRiff-Admin-Token', '')

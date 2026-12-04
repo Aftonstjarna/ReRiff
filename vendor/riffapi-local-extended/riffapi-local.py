@@ -203,6 +203,120 @@ def compare_values(a, b):
     return (sa > sb) - (sa < sb)
 
 
+MAX_REGEX_LEN = 128
+MAX_REGEX_VALUE_LEN = 4096
+MAX_REGEX_QUANTIFIERS = 8
+MAX_REGEX_UNBOUNDED = 3
+MAX_REGEX_REPEAT_BOUND = 64
+
+
+def is_safe_regex(pattern):
+    """Reject backtracking-prone regex constructs (nested quantifiers, quantified alternations, lookarounds, backrefs)."""
+    if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LEN:
+        return False
+    stack = [[False, False]]  # [has_quantifier, has_alternation]
+    in_class = False
+    last_was_group = False
+    last_group_complex = False
+    total_quantifiers = 0
+    unbounded_quantifiers = 0
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                return False
+            nxt = pattern[i + 1]
+            if not in_class and "1" <= nxt <= "9":
+                return False
+            i += 2
+            last_was_group = False
+            continue
+        if in_class:
+            if ch == "]":
+                in_class = False
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+            last_was_group = False
+            i += 1
+            if i < n and pattern[i] == "^":
+                i += 1
+            if i < n and pattern[i] == "]":
+                i += 1
+            continue
+        if ch == "(":
+            if i + 1 < n and pattern[i + 1] == "?":
+                if pattern[i:i + 3] != "(?:":
+                    return False
+                i += 3
+            else:
+                i += 1
+            if len(stack) >= 8:
+                return False
+            stack.append([False, False])
+            last_was_group = False
+            continue
+        if ch == ")":
+            if len(stack) <= 1:
+                return False
+            has_q, has_alt = stack.pop()
+            stack[-1][0] = stack[-1][0] or has_q
+            stack[-1][1] = stack[-1][1] or has_alt
+            last_was_group = True
+            last_group_complex = has_q or has_alt
+            i += 1
+            continue
+        if ch == "|":
+            stack[-1][1] = True
+            last_was_group = False
+            i += 1
+            continue
+        if ch in ("*", "+", "?"):
+            unbounded = ch in ("*", "+")
+            total_quantifiers += 1
+            if unbounded:
+                unbounded_quantifiers += 1
+            if total_quantifiers > MAX_REGEX_QUANTIFIERS or unbounded_quantifiers > MAX_REGEX_UNBOUNDED:
+                return False
+            if last_was_group and last_group_complex:
+                return False
+            stack[-1][0] = True
+            last_was_group = False
+            i += 1
+            if i < n and pattern[i] in ("?", "+"):
+                i += 1
+            continue
+        if ch == "{":
+            m = re.match(r"\{(\d+)(?:,(\d*))?\}", pattern[i:])
+            if m:
+                low = int(m.group(1))
+                high_str = m.group(2)
+                unbounded = ("," in m.group(0)) and (high_str == "")
+                if low > MAX_REGEX_REPEAT_BOUND:
+                    return False
+                if high_str and int(high_str) > MAX_REGEX_REPEAT_BOUND:
+                    return False
+                total_quantifiers += 1
+                if unbounded:
+                    unbounded_quantifiers += 1
+                if total_quantifiers > MAX_REGEX_QUANTIFIERS or unbounded_quantifiers > MAX_REGEX_UNBOUNDED:
+                    return False
+                if last_was_group and last_group_complex:
+                    return False
+                stack[-1][0] = True
+                last_was_group = False
+                i += len(m.group(0))
+                if i < n and pattern[i] in ("?", "+"):
+                    i += 1
+                continue
+        last_was_group = False
+        i += 1
+    return not in_class and len(stack) == 1
+
+
 def condition_matches(value, present, cond):
     """Evaluate a where-condition against one field value."""
     if isinstance(cond, dict) and cond and all(isinstance(k, str) and k.startswith("$") for k in cond.keys()):
@@ -234,9 +348,9 @@ def condition_matches(value, present, cond):
                 if op == "$gte" and not c >= 0:
                     return False
             elif op == "$regex":
-                if not present or not isinstance(value, str):
+                if not present or not isinstance(value, str) or len(value) > MAX_REGEX_VALUE_LEN:
                     return False
-                if not isinstance(operand, str) or len(operand) > 256:
+                if not is_safe_regex(operand):
                     return False
                 flags = re.IGNORECASE if "i" in str(cond.get("$options") or "") else 0
                 try:
@@ -388,7 +502,7 @@ def include_pointers(obj, include_param):
                 if os.path.isfile(path):
                     try:
                         with open(path, "r", encoding="utf-8") as f:
-                            out[field] = json.load(f)
+                            out[field] = redact_object(ref_cls, json.load(f))
                     except Exception:
                         pass
     return out
@@ -470,6 +584,25 @@ def merge_update(obj, updates):
 # Request logging
 # ---------------------------------------------------------------------------
 
+def redact_query_string(raw_qs, sensitive=False):
+    if not raw_qs:
+        return ""
+    pairs = urllib.parse.parse_qsl(raw_qs, keep_blank_values=True)
+    if not pairs:
+        return "[redacted]" if sensitive else raw_qs
+    secret_keys = ("password", "token", "secret", "key")
+    parts = []
+    changed = False
+    for k, v in pairs:
+        lower = k.lower()
+        if any(s in lower for s in secret_keys) or (sensitive and lower == "where"):
+            parts.append("%s=[redacted]" % urllib.parse.quote_plus(k))
+            changed = True
+        else:
+            parts.append("%s=%s" % (urllib.parse.quote_plus(k), urllib.parse.quote_plus(v)))
+    return "&".join(parts) if changed else raw_qs
+
+
 @app.before_request
 def _log_request():
     if not TRACE_ENABLED:
@@ -481,7 +614,9 @@ def _log_request():
         body_text = "<%d binary bytes> %s" % (len(body), body[:48].hex())
     if len(body_text) > 4000:
         body_text = body_text[:4000] + "...(truncated)"
-    qs = request.query_string.decode("utf-8", "replace")
+    sensitive = (request.path.startswith("/login") or "_User" in request.path or
+                 any(is_user_class(part) for part in request.path.split("/") if part))
+    qs = redact_query_string(request.query_string.decode("utf-8", "replace"), sensitive)
     log_line("")
     log_line("%s %s%s" % (request.method, request.path, ("?" + qs) if qs else ""))
     log_line("  from %s | AppId=%r WindowsKey=%r SessionToken=%r" % (
@@ -490,7 +625,6 @@ def _log_request():
         request.headers.get("X-Parse-Windows-Key"),
         "[redacted]",
     ))
-    sensitive = request.path.startswith("/login") or "_User" in request.path
     if body_text and not sensitive:
         log_line("  body: %s" % body_text)
 
@@ -620,6 +754,9 @@ def query_class(cls):
     with STORAGE_LOCK:
         objs = load_all_objects(cls)
 
+    if is_user_class(cls):
+        objs = [redact_object(cls, o) for o in objs]
+
     if cls == "News":
         objs = news_response(objs)
 
@@ -669,6 +806,8 @@ def query_class(cls):
 
 @app.route("/classes/<cls>", methods=["POST"])
 def create_class(cls):
+    if is_user_class(cls):
+        return error_response(403, 206, "Use /login to register users.")
     try:
         body = parse_json_body(request.get_data(cache=True))
     except ValueError as ex:
@@ -719,6 +858,17 @@ def update_class_object(cls, object_id):
 
     ts = now_iso()
     with STORAGE_LOCK:
+        if is_user_class(cls):
+            try:
+                obj = load_authorized_user(object_id, request.headers.get("X-Parse-Session-Token"))
+                prepare_user_update(obj, body)
+            except PermissionError as ex:
+                return error_response(403, 206, str(ex))
+            except ValueError as ex:
+                return error_response(400, 107, str(ex))
+            obj["updatedAt"] = ts
+            store_object("_User", obj)
+            return jsonify({"updatedAt": ts})
         path = object_path(cls, object_id)
         if not os.path.isfile(path):
             return error_response(404, 101, "Object not found for update.")
@@ -736,6 +886,13 @@ def update_class_object(cls, object_id):
 @app.route("/classes/<cls>/<object_id>", methods=["DELETE"])
 def delete_class_object(cls, object_id):
     with STORAGE_LOCK:
+        if is_user_class(cls):
+            try:
+                load_authorized_user(object_id, request.headers.get("X-Parse-Session-Token"))
+            except PermissionError as ex:
+                return error_response(403, 206, str(ex))
+            delete_stored_object("_User", object_id)
+            return jsonify({})
         deleted = delete_stored_object(cls, object_id)
     if not deleted:
         return error_response(404, 101, "Object not found for delete.")
@@ -774,6 +931,8 @@ def batch():
                 cls = safe_component(parts[1])
                 oid = safe_component(parts[2]) if len(parts) > 2 else None
                 if method == "POST" and oid is None:
+                    if is_user_class(cls):
+                        raise PermissionError("Use /login to register users.")
                     ts = now_iso()
                     with STORAGE_LOCK:
                         new_id = gen_object_id()
@@ -789,18 +948,28 @@ def batch():
                 elif method in ("PUT", "POST") and oid is not None:
                     ts = now_iso()
                     with STORAGE_LOCK:
-                        p = object_path(cls, oid)
-                        if not os.path.isfile(p):
-                            raise LookupError("Object not found.")
-                        with open(p, "r", encoding="utf-8") as f:
-                            obj = json.load(f)
-                        merge_update(obj, inner_body)
-                        obj["updatedAt"] = ts
-                        store_object(cls, obj)
+                        if is_user_class(cls):
+                            obj = load_authorized_user(oid, request.headers.get("X-Parse-Session-Token"))
+                            prepare_user_update(obj, inner_body)
+                            obj["updatedAt"] = ts
+                            store_object("_User", obj)
+                        else:
+                            p = object_path(cls, oid)
+                            if not os.path.isfile(p):
+                                raise LookupError("Object not found.")
+                            with open(p, "r", encoding="utf-8") as f:
+                                obj = json.load(f)
+                            merge_update(obj, inner_body)
+                            obj["updatedAt"] = ts
+                            store_object(cls, obj)
                     results.append({"success": {"updatedAt": ts}})
                 elif method == "DELETE" and oid is not None:
                     with STORAGE_LOCK:
-                        ok = delete_stored_object(cls, oid)
+                        if is_user_class(cls):
+                            load_authorized_user(oid, request.headers.get("X-Parse-Session-Token"))
+                            ok = delete_stored_object("_User", oid)
+                        else:
+                            ok = delete_stored_object(cls, oid)
                     if not ok:
                         raise LookupError("Object not found.")
                     results.append({"success": {}})
@@ -818,9 +987,11 @@ def batch():
                     results.append({"error": {"code": 107, "error": "Unsupported batch operation"}})
             else:
                 results.append({"error": {"code": 107, "error": "Unsupported batch path: %s" % path}})
+        except PermissionError as ex:
+            results.append({"error": {"code": 206, "error": str(ex)}})
         except LookupError as ex:
             results.append({"error": {"code": 101, "error": str(ex)}})
-        except InvalidName as ex:
+        except (InvalidName, ValueError) as ex:
             results.append({"error": {"code": 107, "error": str(ex)}})
         except Exception as ex:
             results.append({"error": {"code": 1, "error": "Internal error: %s" % ex}})
@@ -842,10 +1013,65 @@ def AppOpened():
 
 PASSWORD_ITERATIONS = 120000
 SECRET_USER_FIELDS = ("password", "passwordHash", "passwordSalt", "sessionToken")
+PROTECTED_USER_FIELDS = ("passwordHash", "passwordSalt", "sessionToken")
+
+
+def is_user_class(cls):
+    try:
+        return safe_component(cls) == "_User"
+    except InvalidName:
+        return False
+
+
+def session_matches(obj, token):
+    stored = obj.get("sessionToken") if isinstance(obj, dict) else None
+    return (isinstance(token, str) and bool(token) and
+            isinstance(stored, str) and bool(stored) and
+            hmac.compare_digest(stored, token))
+
+
+def load_authorized_user(object_id, token):
+    """Load _User/<object_id> only when token matches its active sessionToken."""
+    if not isinstance(token, str) or not token:
+        raise PermissionError("User cannot be altered without a valid session.")
+    path = object_path("_User", object_id)
+    if not os.path.isfile(path):
+        raise PermissionError("User cannot be altered without a valid session.")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except (OSError, ValueError):
+        raise PermissionError("User cannot be altered without a valid session.")
+    if not session_matches(obj, token):
+        raise PermissionError("User cannot be altered without a valid session.")
+    return obj
+
+
+def prepare_user_update(obj, updates):
+    """Validate and apply updates to an authenticated _User record."""
+    if any(field in updates for field in PROTECTED_USER_FIELDS):
+        raise PermissionError("Protected user authentication fields cannot be modified directly.")
+    filtered = dict(updates)
+    if "username" in filtered:
+        new_username = filtered["username"]
+        if not isinstance(new_username, str) or not new_username:
+            raise ValueError("Invalid username.")
+        if new_username != obj.get("username"):
+            for existing in load_all_objects("_User"):
+                if existing.get("objectId") != obj.get("objectId") and existing.get("username") == new_username:
+                    raise ValueError("Account already exists for this username.")
+    new_password = None
+    if "password" in filtered:
+        new_password = filtered.pop("password")
+        if not isinstance(new_password, str) or not new_password:
+            raise ValueError("Invalid password.")
+    merge_update(obj, filtered)
+    if new_password is not None:
+        set_password(obj, new_password)
 
 
 def redact_object(cls, obj):
-    if cls != "_User" or not isinstance(obj, dict):
+    if not is_user_class(cls) or not isinstance(obj, dict):
         return obj
     out = dict(obj)
     for field in SECRET_USER_FIELDS:
@@ -927,7 +1153,7 @@ def users_me():
     if token:
         with STORAGE_LOCK:
             for o in load_all_objects("_User"):
-                if o.get("sessionToken") == token:
+                if session_matches(o, token):
                     resp = dict(o)
                     for field in ("password", "passwordHash", "passwordSalt"):
                         resp.pop(field, None)
@@ -941,7 +1167,7 @@ def logout():
     if token:
         with STORAGE_LOCK:
             for user in load_all_objects("_User"):
-                if user.get("sessionToken") == token:
+                if session_matches(user, token):
                     user.pop("sessionToken", None)
                     user["updatedAt"] = now_iso()
                     store_object("_User", user)
@@ -1058,12 +1284,28 @@ def admin_replace_object(cls, object_id):
             old = json.load(f)
         obj = {}
         merge_update(obj, body)
+        if is_user_class(cls):
+            for field in ("passwordHash", "passwordSalt", "sessionToken"):
+                if field not in obj and field in old:
+                    obj[field] = old[field]
+            if isinstance(obj.get("password"), str) and obj["password"]:
+                set_password(obj, obj["password"])
         obj["objectId"] = object_id
         obj["createdAt"] = old.get("createdAt", ts)
         obj["updatedAt"] = ts
         store_object(cls, obj)
     log_line("  admin replaced %s/%s" % (cls, object_id))
     return jsonify({"ok": True, "updatedAt": ts})
+
+
+@app.route("/admin/api/classes/<cls>/<object_id>", methods=["DELETE"])
+def admin_delete_object(cls, object_id):
+    with STORAGE_LOCK:
+        deleted = delete_stored_object(cls, object_id)
+    if not deleted:
+        return error_response(404, 101, "Object not found.")
+    log_line("  admin deleted %s/%s" % (cls, object_id))
+    return jsonify({"ok": True})
 
 
 @app.route("/admin/api/files")

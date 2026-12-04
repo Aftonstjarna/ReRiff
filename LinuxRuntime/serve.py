@@ -39,7 +39,7 @@ def create_lan_app(factory, server):
     origins = {'public': server.address}
     origins.update({f'lan{index}': address for index, address in enumerate(lan_addresses(server.config['port']))})
     app = factory(log_dir=server.logs, trace_enabled=server.logging,
-                  file_origins=origins)
+                  file_origins=origins, local_admin_bypass=True)
     restrict_local_controls(app)
     return app
 

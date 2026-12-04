@@ -20,6 +20,20 @@ int main(int argc,char **argv){
     WCHAR local[CAP];_snwprintf(local,CAP,L"%ls\\localserver",root);CHECK(GetFileAttributesW(local)==INVALID_FILE_ATTRIBUTES);
     CHECK(python_ps_literal(L"C:\\test's folder",escaped,64)&&!wcscmp(escaped,L"C:\\test''s folder"));
     CHECK(!python_ps_literal(L"long",escaped,2));
+    /* rr_random_hex: honor requested character count (even/odd, capped at 32)
+     * without writing past out[expected]. */
+    CHECK(!rr_random_hex(NULL,16));
+    const size_t hex_lengths[]={0,1,7,8,15,16,31,32,48};
+    for(size_t k=0;k<sizeof(hex_lengths)/sizeof(hex_lengths[0]);k++){
+        size_t req=hex_lengths[k],expected=req<32?req:32;
+        WCHAR buf[40];
+        for(size_t j=0;j<40;j++)buf[j]=0x5A5A;
+        CHECK(rr_random_hex(buf,req));
+        CHECK(wcslen(buf)==expected);
+        for(size_t j=0;j<expected;j++)CHECK((buf[j]>='0'&&buf[j]<='9')||(buf[j]>='a'&&buf[j]<='f'));
+        CHECK(buf[expected]==0);
+        for(size_t j=expected+1;j<40;j++)CHECK(buf[j]==0x5A5A);
+    }
     /* rr_create_unique_dir: distinct 32-hex names under a real directory, and
      * refusal of a non-existent parent. */
     WCHAR probe_a[CAP],probe_b[CAP],missing[CAP];
