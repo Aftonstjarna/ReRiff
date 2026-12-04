@@ -1,3 +1,21 @@
+# ReRiff 1.5.0-beta.12 — Framerate limiter, graphics menu & server hardening
+
+## In-game summary
+
+- New Framerate selector caps FPS or unlocks pacing with smooth menus.
+- Graphics arrow selectors keep keyboard and D-Pad focus on left/right.
+- Harder server auth, safer regex checks, and legacy save fallback.
+
+## Full release notes
+
+- Replace the binary VSync toggle with a **Framerate** limiter selector (`Refresh rate`, `60 FPS`, `120 FPS`, `144 FPS`, `240 FPS`, `Unlocked`, plus custom INI caps) in both the in-game Graphics menu and the launcher (`ExperimentalMenu/vsync.h`, `NativeLauncher/graphics_settings.h`, `NativeLauncher/graphics.h`). Unlocked and capped modes override D3D9 `PresentationInterval`, pace frames via QPC + `winmm.dll` 1 ms timer resolution, keep 3D `.anim.bdae` / skeletal animations running in real time (`wsGraphicsDevice + 0x2c`), and preserve 60 Hz menu hold-repeat (`elUIScreen::tick`).
+- Fix keyboard and D-Pad Left/Right focus loss across Graphics arrow selectors (`FRAMERATE`, `FULLSCREEN`, `RECENT TRACKS`, `RESOLUTION`) by re-asserting center-label focus before button release (`ui_menu_keep_focus`), clearing stale Confirm/A masks, and fixing `resolution_hover` navigation links.
+- Refactor the in-game Graphics menu into a single declarative `graphics_rows[]` table (`ExperimentalMenu/graphics_aa_menu.h`, `ExperimentalMenu/graphics_scroll.h`, `ExperimentalMenu/recent_limit_menu.h`) backed by typed `ExperimentalMenu/ui_item_helpers.h` accessors and an `elUIScreen::tick` state-machine simulator in `ExperimentalMenu/test_engine.c`.
+- Split `ExperimentalMenu/race_culling.h` into six focused headers, hide close-range intersecting foreign road chunks using 3D segment-corridor checks, and format `ExperimentalMenu` C sources with `.clang-format`.
+- Harden the server, launcher, and client runtime: require `RERIFF_ADMIN_LOCAL_BYPASS=1` explicitly for loopback admin access and reject forwarded proxy headers (`docker/server.py`), reject catastrophic backtracking `$regex` patterns, redact sensitive query strings, enforce strict user-object authorization and admin delete handling (`vendor/riffapi-local-extended/riffapi-local.py`), fix `rr_random_hex` length handling (`NativeLauncher/staging_temp.h`), fall back cleanly on legacy servers without isolated checkpoints in `ClientConfig/CarSaveRuntime.cs`, and deduplicate `nlohmann/json.hpp` in `NativeLinux`.
+- Fix the `InstallerPatcher` `--mod-compose` build (`Patcher/InstallerPatcher.csproj`), prune redundant agent docs in favor of CI-enforced repo rules (`scripts/check_repo_rules.py`, `scripts/test_repo_rules.py`), add shared `.githooks/pre-push`, add the `scripts/sync_repos.py` fleet CLI, and add `.github/workflows/backport-to-main.yml`.
+- Validation: `bash .githooks/pre-push` (`check_repo_rules.py` + `test_repo_rules.py`), `scripts/test_sync_repos.py`, `packaging/release_notes.py --version 1.5.0-beta.12`, `packaging/test_release_metadata.py`, `scripts/test_news_versions.py`, `scripts/test_server_identity.py`, `scripts/test_local_server_lan.py`, and `packaging/test_logging_policy.py` all pass locally before the release push.
+
 # ReRiff 1.5.0-beta.11 — Launcher mod composition and startup speed
 
 ## In-game summary
