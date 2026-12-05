@@ -1,4 +1,5 @@
 """Quick-deploy LAN data sharing and host-only control boundaries."""
+import base64
 import importlib.util
 import json
 import os
@@ -40,6 +41,122 @@ class LocalServerLanTests(unittest.TestCase):
         with patch.object(serve, 'lan_addresses', return_value=['http://192.0.2.10:5144']), patch.dict(os.environ, {'RERIFF_MIGRATE_FROM_ORIGIN': ''}):
             return serve.create_lan_app(factory, self.local)
 
+
+    def test_container_admin_requires_token_off_loopback(self):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': '', 'RERIFF_ADMIN_LOCAL_BYPASS': '1'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 403)
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': '', 'RERIFF_ADMIN_LOCAL_BYPASS': '1'}):
+            traced = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                             lan_url='http://192.0.2.10:5144', trace_enabled=True,
+                                             log_dir=self.stage/'trace-logs')
+            response = traced.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 403)
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': 'admin-token', 'RERIFF_ADMIN_PASSWORD': '', 'RERIFF_ADMIN_LOCAL_BYPASS': '1'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            response = app.test_client().get('/admin', headers={'X-ReRiff-Admin-Token': 'admin-token'},
+                                             environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 200)
+            response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 200)
+
+    def test_container_admin_accepts_browser_password_off_loopback(self):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': 'admin-pass',
+                                     'RERIFF_ADMIN_USER': 'admin', 'RERIFF_ADMIN_LOCAL_BYPASS': '1'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            client = app.test_client()
+            response = client.get('/admin', environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 401)
+            self.assertIn('Basic', response.headers['WWW-Authenticate'])
+            wrong = 'Basic ' + base64.b64encode(b'admin:wrong').decode('ascii')
+            response = client.get('/admin', headers={'Authorization': wrong},
+                                  environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 401)
+            right = 'Basic ' + base64.b64encode(b'admin:admin-pass').decode('ascii')
+            response = client.get('/admin', headers={'Authorization': right},
+                                  environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
+            self.assertEqual(response.status_code, 200)
+            response = client.get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 200)
+
+    def test_container_admin_can_require_credentials_on_loopback(self):
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': 'admin-pass',
+                                     'RERIFF_ADMIN_USER': 'admin', 'RERIFF_ADMIN_LOCAL_BYPASS': '0'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            client = app.test_client()
+            response = client.get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 401)
+            right = 'Basic ' + base64.b64encode(b'admin:admin-pass').decode('ascii')
+            response = client.get('/admin', headers={'Authorization': right},
+                                  environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 200)
+            response = client.get('/admin', headers={'X-ReRiff-Admin-Token': 'other-token'},
+                                  environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 401)
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': '',
+                                     'RERIFF_ADMIN_LOCAL_BYPASS': '0'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            response = app.test_client().get('/admin', environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertEqual(response.status_code, 403)
+
+    def test_container_admin_defaults_fail_closed_and_rejects_proxied_loopback(self):
+        env_without_bypass = {k: v for k, v in os.environ.items() if k != 'RERIFF_ADMIN_LOCAL_BYPASS'}
+        env_without_bypass.update({'RERIFF_ADMIN_TOKEN': '', 'RERIFF_ADMIN_PASSWORD': 'admin-pass',
+                                   'RERIFF_ADMIN_USER': 'admin'})
+        with patch.dict(os.environ, env_without_bypass, clear=True):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            client = app.test_client()
+            # Default (unset RERIFF_ADMIN_LOCAL_BYPASS) must NOT bypass even on direct loopback.
+            self.assertEqual(client.get('/admin', headers={'Host': '127.0.0.1:5144'},
+                                        environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 401)
+            right = 'Basic ' + base64.b64encode(b'admin:admin-pass').decode('ascii')
+            self.assertEqual(client.get('/admin', headers={'Host': '127.0.0.1:5144', 'Authorization': right},
+                                        environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 200)
+        # Even when explicitly opted in, host-networked reverse proxies cannot bypass /admin.
+        with patch.dict(os.environ, {'RERIFF_ADMIN_TOKEN': 'admin-token', 'RERIFF_ADMIN_PASSWORD': 'admin-pass',
+                                     'RERIFF_ADMIN_USER': 'admin', 'RERIFF_ADMIN_LOCAL_BYPASS': '1'}):
+            app = self.backend.create_app(data_dir=self.local.data, public_url='https://riff.example.test',
+                                          lan_url='http://192.0.2.10:5144', trace_enabled=False)
+            client = app.test_client()
+            for host in ('127.0.0.1:5144', 'localhost:5144', '[::1]:5144'):
+                self.assertEqual(client.get('/admin', headers={'Host': host},
+                                            environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 200)
+            for header, value in (
+                ('Forwarded', 'for=203.0.113.5'),
+                ('X-Forwarded-For', '203.0.113.5'),
+                ('X-Forwarded-Host', 'riff.example.test'),
+                ('X-Forwarded-Proto', 'https'),
+                ('X-Real-IP', '203.0.113.5'),
+                ('CF-Connecting-IP', '203.0.113.5'),
+                ('True-Client-IP', '203.0.113.5'),
+            ):
+                with self.subTest(header=header):
+                    response = client.get('/admin', headers={'Host': '127.0.0.1:5144', header: value},
+                                          environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+                    self.assertEqual(response.status_code, 401)
+            for host in ('riff.example.test', '192.0.2.10:5144', 'localhost.evil.test'):
+                with self.subTest(host=host):
+                    response = client.get('/admin', headers={'Host': host},
+                                          environ_overrides={'REMOTE_ADDR': '127.0.0.1'})
+                    self.assertEqual(response.status_code, 401)
+            # Valid credentials still work through a host-networked reverse proxy.
+            right = 'Basic ' + base64.b64encode(b'admin:admin-pass').decode('ascii')
+            self.assertEqual(client.get('/admin', headers={'Host': 'riff.example.test',
+                                                           'X-Forwarded-For': '203.0.113.5',
+                                                           'Authorization': right},
+                                        environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 200)
+            self.assertEqual(client.get('/admin', headers={'Host': 'riff.example.test',
+                                                           'X-Forwarded-For': '203.0.113.5',
+                                                           'X-ReRiff-Admin-Token': 'admin-token'},
+                                        environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 200)
+
     def test_lan_and_loopback_share_records_and_reachable_file_links(self):
         client = self.app().test_client()
         hosts = ['127.0.0.1:5144', '192.0.2.10:5144']
@@ -61,7 +178,7 @@ class LocalServerLanTests(unittest.TestCase):
 
     def test_lan_cannot_read_control_token_stop_server_or_admin(self):
         app = self.app()
-        app.add_url_rule('/reriff-local/status', 'probe_status', lambda: {'token': 'private-token'})
+        app.add_url_rule('/reriff-local/status', 'probe_status', lambda: {'instance_id': 'private-instance'})
         app.add_url_rule('/reriff-local/stop', 'probe_stop', lambda: {'stopping': True}, methods=['POST'])
         client = app.test_client()
         for endpoint in ['/reriff-local/status', '/reriff-local/stop', '/admin', '/admin/api/overview']:
@@ -70,9 +187,13 @@ class LocalServerLanTests(unittest.TestCase):
                     headers={'Host': '127.0.0.1:5144', 'X-Forwarded-For': '127.0.0.1'},
                     environ_overrides={'REMOTE_ADDR': '192.0.2.20'})
                 self.assertEqual(response.status_code, 403)
-        self.assertEqual(client.get('/reriff-local/status').json, {'token': 'private-token'})
+        self.assertEqual(client.get('/reriff-local/status').json, {'instance_id': 'private-instance'})
         with client.get('/admin') as response:
             self.assertEqual(response.status_code, 200)
+        self.assertEqual(client.get('/admin', headers={'Host': '127.0.0.1:5144', 'X-Forwarded-For': '203.0.113.5'},
+                                    environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 403)
+        self.assertEqual(client.get('/admin', headers={'Host': 'public.example.test'},
+                                    environ_overrides={'REMOTE_ADDR': '127.0.0.1'}).status_code, 403)
         self.assertEqual(client.get('/classes/Version', environ_overrides={'REMOTE_ADDR': '192.0.2.20'}).status_code, 200)
 
     def test_no_interface_discovery_does_not_block_localhost(self):
@@ -110,6 +231,10 @@ class LocalServerLanTests(unittest.TestCase):
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with opener.open(address+'/classes/Version', timeout=5) as response:
                     self.assertEqual(response.status, 200)
+                with opener.open('http://127.0.0.1:'+str(port)+'/reriff-local/status', timeout=5) as response:
+                    status = json.load(response)
+                    self.assertNotIn('token', status)
+                    self.assertTrue(status.get('instance_id'))
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     opener.open(address+'/reriff-local/status', timeout=5)
                 self.assertEqual(error.exception.code, 403)

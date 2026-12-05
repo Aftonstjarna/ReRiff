@@ -341,7 +341,7 @@ $("btnDeleteObj").addEventListener("click", async () => {
   if (!currentObjectId) return;
   if (!confirm("Delete " + currentClass + "/" + currentObjectId + "?")) return;
   try {
-    await api("/classes/" + encodeURIComponent(currentClass) + "/" + encodeURIComponent(currentObjectId), { method: "DELETE" });
+    await api("/admin/api/classes/" + encodeURIComponent(currentClass) + "/" + encodeURIComponent(currentObjectId), { method: "DELETE" });
     toast("Deleted " + currentObjectId);
     $("objDetail").hidden = true;
     currentObjectId = null;

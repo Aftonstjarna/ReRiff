@@ -50,8 +50,18 @@ def install(server, source):
                     output.mkdir(parents=True, exist_ok=True)
                 else:
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    output.write_bytes(bundle.read(info))
+                    actual = 0
+                    with bundle.open(info) as source, output.open('wb') as destination:
+                        while True:
+                            chunk = source.read(64*1024)
+                            if not chunk:
+                                break
+                            actual += len(chunk)
+                            if actual > 256*1024*1024:
+                                raise ValueError('Local server archive is too large.')
+                            destination.write(chunk)
         for required in ('entry.py', 'local_server.py', 'serve.py', 'host_process.py', 'server/riffapi-local.py',
+                         'Progression/balance.py', 'Progression/balance.json',
                          'server/reriff-catalog.dll', 'server/reriff-news.dll', 'python-libs/flask/__init__.py', 'python-libs/waitress/__init__.py'):
             if not (stage/required).is_file():
                 raise ValueError('Local server download is incomplete: '+required)

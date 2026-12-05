@@ -87,6 +87,12 @@ def instrument(server, output):
 
     @app.after_request
     def finish(response):
+        if request.method == 'GET' and request.path == '/':
+            return response
+        # An earlier before_request (for example the admin gate) can abort
+        # before begin() runs. Keep the response untouched in that case.
+        if not getattr(g, 'trace_id', None):
+            return response
         query = request.args.to_dict(flat=False)
         parsed = {}
         for k, values in query.items():

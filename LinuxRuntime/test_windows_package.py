@@ -14,6 +14,7 @@ from local_server import LocalServer
 import windows_package
 
 REQUIRED = ('entry.py','local_server.py','serve.py','host_process.py','server/riffapi-local.py',
+            'Progression/balance.py','Progression/balance.json',
             'server/reriff-catalog.dll','server/reriff-news.dll','python-libs/flask/__init__.py','python-libs/waitress/__init__.py')
 
 

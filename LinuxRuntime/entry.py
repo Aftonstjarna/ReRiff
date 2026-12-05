@@ -29,9 +29,10 @@ def main():
         import ssl
         import sqlite3
         import zlib
-        assert hashlib.sha256(b'ReRiff').hexdigest()
-        if os.name != 'nt':
-            assert ssl.create_default_context().get_ca_certs()
+        if not hashlib.sha256(b'ReRiff').hexdigest():
+            raise RuntimeError('SHA-256 self-test failed')
+        if os.name != 'nt' and not ssl.create_default_context().get_ca_certs():
+            raise RuntimeError('CA certificate self-test failed')
         if (ROOT/'server').is_dir():
             import flask
             import waitress

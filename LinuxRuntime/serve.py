@@ -39,7 +39,7 @@ def create_lan_app(factory, server):
     origins = {'public': server.address}
     origins.update({f'lan{index}': address for index, address in enumerate(lan_addresses(server.config['port']))})
     app = factory(log_dir=server.logs, trace_enabled=server.logging,
-                  file_origins=origins)
+                  file_origins=origins, local_admin_bypass=True)
     restrict_local_controls(app)
     return app
 
@@ -54,6 +54,7 @@ def main():
     token = os.environ.get('RERIFF_LOCAL_TOKEN', '')
     if len(token) != 64:
         raise ValueError('Start this server through the ReRiff launcher.')
+    instance_id = secrets.token_hex(16)
     server.control.mkdir(parents=True, exist_ok=True)
     lock = file_lock(server.control/'server.lock', blocking=False)
     lock.__enter__()
@@ -77,9 +78,10 @@ def main():
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if os.name == 'nt' else socket.SO_REUSEADDR, 1)
     listener.bind(('0.0.0.0', server.config['port']))
     app = create_lan_app(backend.create_app, server)
-    app.add_url_rule('/reriff-local/status', 'reriff_local_status', lambda: {'token': token})
+    app.add_url_rule('/reriff-local/status', 'reriff_local_status', lambda: {'instance_id': instance_id})
     from waitress import create_server
-    http = create_server(app, sockets=[listener], threads=8)
+    http = create_server(app, sockets=[listener], threads=8,
+                         max_request_body_size=16*1024*1024, channel_timeout=120)
     if os.name == 'nt':
         from flask import request, abort
         def shutdown():
@@ -93,7 +95,7 @@ def main():
             threading.Thread(target=shutdown, daemon=True).start()
             return {'stopping': True}
         app.add_url_rule('/reriff-local/stop', 'reriff_local_stop', request_stop, methods=['POST'])
-    record = {'pid': os.getpid(), 'start': stamp(os.getpid()), 'owner': server.owner, 'token': token}
+    record = {'pid': os.getpid(), 'start': stamp(os.getpid()), 'owner': server.owner, 'token': token, 'instance_id': instance_id}
     atomic(server.record_path, json.dumps(record)+'\n')
     def stop(signum, frame):
         raise KeyboardInterrupt

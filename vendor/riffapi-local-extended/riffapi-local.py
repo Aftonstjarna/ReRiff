@@ -20,11 +20,12 @@ Every request is logged to ./data/requests.log and to the console.
 """
 
 import datetime
+import hashlib
+import hmac
 import importlib.util
 import json
-import mimetypes
 import os
-import random
+import secrets
 import re
 import string
 import threading
@@ -33,6 +34,7 @@ import urllib.parse
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 app = Flask(__name__)
+app.config.setdefault('MAX_CONTENT_LENGTH', 16 * 1024 * 1024)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("RERIFF_DATA_DIR") or os.environ.get("RIFFAPI_DATA_DIR") or os.path.join(BASE_DIR, "data")
@@ -56,6 +58,7 @@ responses = {
 CANNED_CLASSES = ("Configuration", "Version")
 
 LOG_LOCK = threading.Lock()
+TRACE_ENABLED = True
 
 
 def ensure_dirs():
@@ -88,24 +91,50 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+class InvalidName(ValueError):
+    pass
+
+
 def gen_object_id():
     alphabet = string.ascii_letters + string.digits
-    return "".join(random.choice(alphabet) for _ in range(10))
+    return "".join(secrets.choice(alphabet) for _ in range(10))
 
 
 def safe_name(name):
     """Sanitize a class/file name so it is safe to use as a path component."""
-    name = os.path.basename(str(name))
+    name = str(name).replace("\\", "/").rsplit("/", 1)[-1]
     name = re.sub(r"[^A-Za-z0-9._\-]", "_", name)
-    return name or "_"
+    if not name or name in (".", "..") or name.startswith("."):
+        return "_"
+    return name
+
+
+def safe_component(name):
+    text = str(name)
+    if (not text or text in (".", "..") or text.startswith(".") or
+            "/" in text or "\\" in text or "\x00" in text):
+        raise InvalidName("invalid path component")
+    return safe_name(text)
+
+
+def safe_path(root, name):
+    root_real = os.path.realpath(root)
+    path = os.path.realpath(os.path.join(root_real, name))
+    if os.path.commonpath([root_real, path]) != root_real:
+        raise InvalidName("path escapes storage root")
+    return path
 
 
 def class_dir(cls):
-    return os.path.join(CLASSES_DIR, safe_name(cls))
+    return safe_path(CLASSES_DIR, safe_component(cls))
 
 
 def object_path(cls, object_id):
-    return os.path.join(class_dir(cls), safe_name(object_id) + ".json")
+    return safe_path(class_dir(cls), safe_component(object_id) + ".json")
+
+
+def file_path(filename):
+    return safe_path(FILES_DIR, safe_component(filename))
 
 
 def load_all_objects(cls):
@@ -129,10 +158,7 @@ def store_object(cls, obj):
     d = class_dir(cls)
     os.makedirs(d, exist_ok=True)
     path = object_path(cls, obj["objectId"])
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False)
-    os.replace(tmp, path)
+    _identity_module.atomic_write(path, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
 def delete_stored_object(cls, object_id):
@@ -177,6 +203,120 @@ def compare_values(a, b):
     return (sa > sb) - (sa < sb)
 
 
+MAX_REGEX_LEN = 128
+MAX_REGEX_VALUE_LEN = 4096
+MAX_REGEX_QUANTIFIERS = 8
+MAX_REGEX_UNBOUNDED = 3
+MAX_REGEX_REPEAT_BOUND = 64
+
+
+def is_safe_regex(pattern):
+    """Reject backtracking-prone regex constructs (nested quantifiers, quantified alternations, lookarounds, backrefs)."""
+    if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LEN:
+        return False
+    stack = [[False, False]]  # [has_quantifier, has_alternation]
+    in_class = False
+    last_was_group = False
+    last_group_complex = False
+    total_quantifiers = 0
+    unbounded_quantifiers = 0
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                return False
+            nxt = pattern[i + 1]
+            if not in_class and "1" <= nxt <= "9":
+                return False
+            i += 2
+            last_was_group = False
+            continue
+        if in_class:
+            if ch == "]":
+                in_class = False
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+            last_was_group = False
+            i += 1
+            if i < n and pattern[i] == "^":
+                i += 1
+            if i < n and pattern[i] == "]":
+                i += 1
+            continue
+        if ch == "(":
+            if i + 1 < n and pattern[i + 1] == "?":
+                if pattern[i:i + 3] != "(?:":
+                    return False
+                i += 3
+            else:
+                i += 1
+            if len(stack) >= 8:
+                return False
+            stack.append([False, False])
+            last_was_group = False
+            continue
+        if ch == ")":
+            if len(stack) <= 1:
+                return False
+            has_q, has_alt = stack.pop()
+            stack[-1][0] = stack[-1][0] or has_q
+            stack[-1][1] = stack[-1][1] or has_alt
+            last_was_group = True
+            last_group_complex = has_q or has_alt
+            i += 1
+            continue
+        if ch == "|":
+            stack[-1][1] = True
+            last_was_group = False
+            i += 1
+            continue
+        if ch in ("*", "+", "?"):
+            unbounded = ch in ("*", "+")
+            total_quantifiers += 1
+            if unbounded:
+                unbounded_quantifiers += 1
+            if total_quantifiers > MAX_REGEX_QUANTIFIERS or unbounded_quantifiers > MAX_REGEX_UNBOUNDED:
+                return False
+            if last_was_group and last_group_complex:
+                return False
+            stack[-1][0] = True
+            last_was_group = False
+            i += 1
+            if i < n and pattern[i] in ("?", "+"):
+                i += 1
+            continue
+        if ch == "{":
+            m = re.match(r"\{(\d+)(?:,(\d*))?\}", pattern[i:])
+            if m:
+                low = int(m.group(1))
+                high_str = m.group(2)
+                unbounded = ("," in m.group(0)) and (high_str == "")
+                if low > MAX_REGEX_REPEAT_BOUND:
+                    return False
+                if high_str and int(high_str) > MAX_REGEX_REPEAT_BOUND:
+                    return False
+                total_quantifiers += 1
+                if unbounded:
+                    unbounded_quantifiers += 1
+                if total_quantifiers > MAX_REGEX_QUANTIFIERS or unbounded_quantifiers > MAX_REGEX_UNBOUNDED:
+                    return False
+                if last_was_group and last_group_complex:
+                    return False
+                stack[-1][0] = True
+                last_was_group = False
+                i += len(m.group(0))
+                if i < n and pattern[i] in ("?", "+"):
+                    i += 1
+                continue
+        last_was_group = False
+        i += 1
+    return not in_class and len(stack) == 1
+
+
 def condition_matches(value, present, cond):
     """Evaluate a where-condition against one field value."""
     if isinstance(cond, dict) and cond and all(isinstance(k, str) and k.startswith("$") for k in cond.keys()):
@@ -208,7 +348,9 @@ def condition_matches(value, present, cond):
                 if op == "$gte" and not c >= 0:
                     return False
             elif op == "$regex":
-                if not present or not isinstance(value, str):
+                if not present or not isinstance(value, str) or len(value) > MAX_REGEX_VALUE_LEN:
+                    return False
+                if not is_safe_regex(operand):
                     return False
                 flags = re.IGNORECASE if "i" in str(cond.get("$options") or "") else 0
                 try:
@@ -353,11 +495,14 @@ def include_pointers(obj, include_param):
             ref_cls = value.get("className")
             ref_id = value.get("objectId")
             if ref_cls and ref_id:
-                path = object_path(ref_cls, ref_id)
+                try:
+                    path = object_path(ref_cls, ref_id)
+                except InvalidName:
+                    continue
                 if os.path.isfile(path):
                     try:
                         with open(path, "r", encoding="utf-8") as f:
-                            out[field] = json.load(f)
+                            out[field] = redact_object(ref_cls, json.load(f))
                     except Exception:
                         pass
     return out
@@ -383,6 +528,16 @@ def error_response(status, code, message):
     resp = jsonify({"code": code, "error": message})
     resp.status_code = status
     return resp
+
+
+@app.errorhandler(InvalidName)
+def invalid_name(error):
+    return error_response(400, 107, str(error))
+
+
+@app.errorhandler(413)
+def request_too_large(error):
+    return error_response(413, 107, "Request body too large")
 
 
 def apply_field_op(current, op):
@@ -429,8 +584,29 @@ def merge_update(obj, updates):
 # Request logging
 # ---------------------------------------------------------------------------
 
+def redact_query_string(raw_qs, sensitive=False):
+    if not raw_qs:
+        return ""
+    pairs = urllib.parse.parse_qsl(raw_qs, keep_blank_values=True)
+    if not pairs:
+        return "[redacted]" if sensitive else raw_qs
+    secret_keys = ("password", "token", "secret", "key")
+    parts = []
+    changed = False
+    for k, v in pairs:
+        lower = k.lower()
+        if any(s in lower for s in secret_keys) or (sensitive and lower == "where"):
+            parts.append("%s=[redacted]" % urllib.parse.quote_plus(k))
+            changed = True
+        else:
+            parts.append("%s=%s" % (urllib.parse.quote_plus(k), urllib.parse.quote_plus(v)))
+    return "&".join(parts) if changed else raw_qs
+
+
 @app.before_request
 def _log_request():
+    if not TRACE_ENABLED:
+        return
     body = request.get_data(cache=True)
     try:
         body_text = body.decode("utf-8") if body else ""
@@ -438,16 +614,18 @@ def _log_request():
         body_text = "<%d binary bytes> %s" % (len(body), body[:48].hex())
     if len(body_text) > 4000:
         body_text = body_text[:4000] + "...(truncated)"
-    qs = request.query_string.decode("utf-8", "replace")
+    sensitive = (request.path.startswith("/login") or "_User" in request.path or
+                 any(is_user_class(part) for part in request.path.split("/") if part))
+    qs = redact_query_string(request.query_string.decode("utf-8", "replace"), sensitive)
     log_line("")
     log_line("%s %s%s" % (request.method, request.path, ("?" + qs) if qs else ""))
     log_line("  from %s | AppId=%r WindowsKey=%r SessionToken=%r" % (
         request.remote_addr,
         request.headers.get("X-Parse-Application-Id"),
         request.headers.get("X-Parse-Windows-Key"),
-        request.headers.get("X-Parse-Session-Token"),
+        "[redacted]",
     ))
-    if body_text:
+    if body_text and not sensitive:
         log_line("  body: %s" % body_text)
 
 
@@ -480,12 +658,14 @@ def upload_file(filename):
     data = request.get_data(cache=False)
     if not data:
         return error_response(400, 107, "Empty file upload")
-    name = safe_name(filename)
+    try:
+        name = safe_component(filename)
+        dest = file_path(name)
+    except InvalidName:
+        return error_response(400, 107, "Invalid file name")
     os.makedirs(FILES_DIR, exist_ok=True)
-    dest = os.path.join(FILES_DIR, name)
     with STORAGE_LOCK:
-        with open(dest, "wb") as f:
-            f.write(data)
+        _identity_module.atomic_write(dest, data)
     url = "%s/files/%s" % (host_base(), urllib.parse.quote(name))
     log_line("  stored file %s (%d bytes)" % (name, len(data)))
     resp = jsonify({"url": url, "name": name})
@@ -495,8 +675,11 @@ def upload_file(filename):
 
 @app.route("/files/<path:filename>", methods=["GET"])
 def download_file(filename):
-    name = safe_name(filename)
-    path = os.path.join(FILES_DIR, name)
+    try:
+        name = safe_component(filename)
+        path = file_path(name)
+    except InvalidName:
+        return error_response(400, 107, "Invalid file name")
     # The game builds ghost names from its own cached ID plus the selected user.
     # Resolve equivalent IDs on reads; preserve the original upload and URL.
     if not os.path.isfile(path):
@@ -506,22 +689,31 @@ def download_file(filename):
                 aliases = song_aliases()
                 root = aliases.get(parts[0], parts[0])
                 for song_id, canonical in sorted(aliases.items()):
-                    candidate = os.path.join(FILES_DIR, song_id + parts[1])
+                    try:
+                        candidate = file_path(song_id + parts[1])
+                    except InvalidName:
+                        continue
                     if canonical == root and os.path.isfile(candidate):
                         path = candidate
                         break
     if not os.path.isfile(path):
         return error_response(404, 101, "File not found: %s" % name)
-    mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
     with open(path, "rb") as f:
         payload = f.read()
-    return Response(payload, mimetype=mime)
+    resp = Response(payload, mimetype="application/octet-stream")
+    resp.headers["Content-Disposition"] = 'attachment; filename="%s"' % name
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "sandbox"
+    return resp
 
 
 @app.route("/files/<path:filename>", methods=["DELETE"])
 def delete_file(filename):
-    name = safe_name(filename)
-    path = os.path.join(FILES_DIR, name)
+    try:
+        name = safe_component(filename)
+        path = file_path(name)
+    except InvalidName:
+        return error_response(400, 107, "Invalid file name")
     with STORAGE_LOCK:
         if os.path.isfile(path):
             os.remove(path)
@@ -562,6 +754,9 @@ def query_class(cls):
     with STORAGE_LOCK:
         objs = load_all_objects(cls)
 
+    if is_user_class(cls):
+        objs = [redact_object(cls, o) for o in objs]
+
     if cls == "News":
         objs = news_response(objs)
 
@@ -597,9 +792,11 @@ def query_class(cls):
         limit = 100
     if limit < 0:
         limit = 1000000
+    if limit > 10000:
+        limit = 10000
 
     page = filtered[skip:skip + limit]
-    page = [include_pointers(project_keys(o, args.get("keys")), args.get("include")) for o in page]
+    page = [redact_object(cls, include_pointers(project_keys(o, args.get("keys")), args.get("include"))) for o in page]
 
     result = {"results": page}
     if args.get("count") in ("1", "true"):
@@ -609,6 +806,8 @@ def query_class(cls):
 
 @app.route("/classes/<cls>", methods=["POST"])
 def create_class(cls):
+    if is_user_class(cls):
+        return error_response(403, 206, "Use /login to register users.")
     try:
         body = parse_json_body(request.get_data(cache=True))
     except ValueError as ex:
@@ -638,12 +837,16 @@ def create_class(cls):
 
 @app.route("/classes/<cls>/<object_id>", methods=["GET"])
 def get_class_object(cls, object_id):
-    with STORAGE_LOCK:
-        objs = load_all_objects(cls)
-    for o in objs:
-        if o.get("objectId") == object_id:
-            return jsonify(o)
-    return error_response(404, 101, "Object not found for get.")
+    path = object_path(cls, object_id)
+    try:
+        with STORAGE_LOCK:
+            with open(path, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+    except FileNotFoundError:
+        return error_response(404, 101, "Object not found for get.")
+    except (OSError, ValueError):
+        return error_response(500, 1, "Stored object could not be read")
+    return jsonify(redact_object(cls, obj))
 
 
 @app.route("/classes/<cls>/<object_id>", methods=["PUT"])
@@ -655,6 +858,17 @@ def update_class_object(cls, object_id):
 
     ts = now_iso()
     with STORAGE_LOCK:
+        if is_user_class(cls):
+            try:
+                obj = load_authorized_user(object_id, request.headers.get("X-Parse-Session-Token"))
+                prepare_user_update(obj, body)
+            except PermissionError as ex:
+                return error_response(403, 206, str(ex))
+            except ValueError as ex:
+                return error_response(400, 107, str(ex))
+            obj["updatedAt"] = ts
+            store_object("_User", obj)
+            return jsonify({"updatedAt": ts})
         path = object_path(cls, object_id)
         if not os.path.isfile(path):
             return error_response(404, 101, "Object not found for update.")
@@ -672,6 +886,13 @@ def update_class_object(cls, object_id):
 @app.route("/classes/<cls>/<object_id>", methods=["DELETE"])
 def delete_class_object(cls, object_id):
     with STORAGE_LOCK:
+        if is_user_class(cls):
+            try:
+                load_authorized_user(object_id, request.headers.get("X-Parse-Session-Token"))
+            except PermissionError as ex:
+                return error_response(403, 206, str(ex))
+            delete_stored_object("_User", object_id)
+            return jsonify({})
         deleted = delete_stored_object(cls, object_id)
     if not deleted:
         return error_response(404, 101, "Object not found for delete.")
@@ -692,6 +913,8 @@ def batch():
     requests_list = body.get("requests")
     if not isinstance(requests_list, list):
         return error_response(400, 107, "Missing 'requests' array")
+    if len(requests_list) > 100:
+        return error_response(400, 107, "Too many batch requests")
 
     results = []
     for item in requests_list:
@@ -700,10 +923,16 @@ def batch():
         inner_body = item.get("body") or {}
         try:
             parts = [p for p in path.split("/") if p]
+            if any(p in (".", "..") or p.startswith(".") for p in parts):
+                raise InvalidName("invalid batch path")
+            if len(parts) > 3:
+                raise InvalidName("invalid batch path")
             if len(parts) >= 2 and parts[0] == "classes":
-                cls = parts[1]
-                oid = parts[2] if len(parts) > 2 else None
+                cls = safe_component(parts[1])
+                oid = safe_component(parts[2]) if len(parts) > 2 else None
                 if method == "POST" and oid is None:
+                    if is_user_class(cls):
+                        raise PermissionError("Use /login to register users.")
                     ts = now_iso()
                     with STORAGE_LOCK:
                         new_id = gen_object_id()
@@ -719,18 +948,28 @@ def batch():
                 elif method in ("PUT", "POST") and oid is not None:
                     ts = now_iso()
                     with STORAGE_LOCK:
-                        p = object_path(cls, oid)
-                        if not os.path.isfile(p):
-                            raise LookupError("Object not found.")
-                        with open(p, "r", encoding="utf-8") as f:
-                            obj = json.load(f)
-                        merge_update(obj, inner_body)
-                        obj["updatedAt"] = ts
-                        store_object(cls, obj)
+                        if is_user_class(cls):
+                            obj = load_authorized_user(oid, request.headers.get("X-Parse-Session-Token"))
+                            prepare_user_update(obj, inner_body)
+                            obj["updatedAt"] = ts
+                            store_object("_User", obj)
+                        else:
+                            p = object_path(cls, oid)
+                            if not os.path.isfile(p):
+                                raise LookupError("Object not found.")
+                            with open(p, "r", encoding="utf-8") as f:
+                                obj = json.load(f)
+                            merge_update(obj, inner_body)
+                            obj["updatedAt"] = ts
+                            store_object(cls, obj)
                     results.append({"success": {"updatedAt": ts}})
                 elif method == "DELETE" and oid is not None:
                     with STORAGE_LOCK:
-                        ok = delete_stored_object(cls, oid)
+                        if is_user_class(cls):
+                            load_authorized_user(oid, request.headers.get("X-Parse-Session-Token"))
+                            ok = delete_stored_object("_User", oid)
+                        else:
+                            ok = delete_stored_object(cls, oid)
                     if not ok:
                         raise LookupError("Object not found.")
                     results.append({"success": {}})
@@ -741,15 +980,19 @@ def batch():
                         found = [o for o in objs if o.get("objectId") == oid]
                         if not found:
                             raise LookupError("Object not found.")
-                        results.append({"success": found[0]})
+                        results.append({"success": redact_object(cls, found[0])})
                     else:
-                        results.append({"success": {"results": objs}})
+                        results.append({"success": {"results": [redact_object(cls, o) for o in objs]}})
                 else:
                     results.append({"error": {"code": 107, "error": "Unsupported batch operation"}})
             else:
                 results.append({"error": {"code": 107, "error": "Unsupported batch path: %s" % path}})
+        except PermissionError as ex:
+            results.append({"error": {"code": 206, "error": str(ex)}})
         except LookupError as ex:
             results.append({"error": {"code": 101, "error": str(ex)}})
+        except (InvalidName, ValueError) as ex:
+            results.append({"error": {"code": 107, "error": str(ex)}})
         except Exception as ex:
             results.append({"error": {"code": 1, "error": "Internal error: %s" % ex}})
     return jsonify(results)
@@ -768,9 +1011,99 @@ def AppOpened():
 # Auth API (the game logs in with credentials derived from its Steam ID)
 # ---------------------------------------------------------------------------
 
+PASSWORD_ITERATIONS = 120000
+SECRET_USER_FIELDS = ("password", "passwordHash", "passwordSalt", "sessionToken")
+PROTECTED_USER_FIELDS = ("passwordHash", "passwordSalt", "sessionToken")
+
+
+def is_user_class(cls):
+    try:
+        return safe_component(cls) == "_User"
+    except InvalidName:
+        return False
+
+
+def session_matches(obj, token):
+    stored = obj.get("sessionToken") if isinstance(obj, dict) else None
+    return (isinstance(token, str) and bool(token) and
+            isinstance(stored, str) and bool(stored) and
+            hmac.compare_digest(stored, token))
+
+
+def load_authorized_user(object_id, token):
+    """Load _User/<object_id> only when token matches its active sessionToken."""
+    if not isinstance(token, str) or not token:
+        raise PermissionError("User cannot be altered without a valid session.")
+    path = object_path("_User", object_id)
+    if not os.path.isfile(path):
+        raise PermissionError("User cannot be altered without a valid session.")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except (OSError, ValueError):
+        raise PermissionError("User cannot be altered without a valid session.")
+    if not session_matches(obj, token):
+        raise PermissionError("User cannot be altered without a valid session.")
+    return obj
+
+
+def prepare_user_update(obj, updates):
+    """Validate and apply updates to an authenticated _User record."""
+    if any(field in updates for field in PROTECTED_USER_FIELDS):
+        raise PermissionError("Protected user authentication fields cannot be modified directly.")
+    filtered = dict(updates)
+    if "username" in filtered:
+        new_username = filtered["username"]
+        if not isinstance(new_username, str) or not new_username:
+            raise ValueError("Invalid username.")
+        if new_username != obj.get("username"):
+            for existing in load_all_objects("_User"):
+                if existing.get("objectId") != obj.get("objectId") and existing.get("username") == new_username:
+                    raise ValueError("Account already exists for this username.")
+    new_password = None
+    if "password" in filtered:
+        new_password = filtered.pop("password")
+        if not isinstance(new_password, str) or not new_password:
+            raise ValueError("Invalid password.")
+    merge_update(obj, filtered)
+    if new_password is not None:
+        set_password(obj, new_password)
+
+
+def redact_object(cls, obj):
+    if not is_user_class(cls) or not isinstance(obj, dict):
+        return obj
+    out = dict(obj)
+    for field in SECRET_USER_FIELDS:
+        out.pop(field, None)
+    return out
+
+
+def set_password(user, password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"),
+                                 salt.encode("ascii"), PASSWORD_ITERATIONS).hex()
+    user.pop("password", None)
+    user["passwordSalt"] = salt
+    user["passwordHash"] = digest
+
+
+def password_matches(user, password):
+    salt = user.get("passwordSalt")
+    expected = user.get("passwordHash")
+    if isinstance(salt, str) and isinstance(expected, str):
+        actual = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"),
+                                     salt.encode("ascii"), PASSWORD_ITERATIONS).hex()
+        return hmac.compare_digest(actual, expected)
+    # Migrate records created by the older plaintext implementation.
+    if "password" in user:
+        return hmac.compare_digest(str(user.get("password", "")), str(password))
+    return False
+
+
 def gen_session_token():
     alphabet = string.ascii_letters + string.digits
-    return "r:" + "".join(random.choice(alphabet) for _ in range(28))
+    return "r:" + "".join(secrets.choice(alphabet) for _ in range(28))
 
 
 @app.route("/login", methods=["GET"])
@@ -794,15 +1127,23 @@ def parse_login():
                 "createdAt": ts,
                 "updatedAt": ts,
                 "username": username,
-                "password": password,
             }
+            set_password(user, password)
             log_line("  created user %r -> %s" % (username, object_id))
+        elif not password_matches(user, password):
+            return error_response(403, 101, "Invalid username or password")
+        else:
+            # Upgrade a legacy plaintext record on successful login.
+            if "password" in user:
+                set_password(user, password)
         user["sessionToken"] = gen_session_token()
         user["updatedAt"] = ts
         store_object("_User", user)
     resp = dict(user)
-    resp.pop("password", None)  # never echo the password back
-    log_line("  login ok for %r (session %s)" % (username, resp.get("sessionToken")))
+    resp.pop("password", None)
+    resp.pop("passwordHash", None)
+    resp.pop("passwordSalt", None)
+    log_line("  login ok for %r" % username)
     return jsonify(resp)
 
 
@@ -812,15 +1153,25 @@ def users_me():
     if token:
         with STORAGE_LOCK:
             for o in load_all_objects("_User"):
-                if o.get("sessionToken") == token:
+                if session_matches(o, token):
                     resp = dict(o)
-                    resp.pop("password", None)
+                    for field in ("password", "passwordHash", "passwordSalt"):
+                        resp.pop(field, None)
                     return jsonify(resp)
     return error_response(404, 101, "Session not found")
 
 
 @app.route("/logout", methods=["POST"])
 def logout():
+    token = request.headers.get("X-Parse-Session-Token")
+    if token:
+        with STORAGE_LOCK:
+            for user in load_all_objects("_User"):
+                if session_matches(user, token):
+                    user.pop("sessionToken", None)
+                    user["updatedAt"] = now_iso()
+                    store_object("_User", user)
+                    break
     return jsonify({})
 
 
@@ -891,7 +1242,8 @@ def admin_classes():
 def admin_class_objects(cls):
     with STORAGE_LOCK:
         objs = load_all_objects(cls)
-    return jsonify({"class": cls, "count": len(objs), "results": objs})
+    return jsonify({"class": cls, "count": len(objs),
+                    "results": [redact_object(cls, o) for o in objs]})
 
 
 @app.route("/admin/api/classes/<cls>", methods=["POST"])
@@ -932,12 +1284,28 @@ def admin_replace_object(cls, object_id):
             old = json.load(f)
         obj = {}
         merge_update(obj, body)
+        if is_user_class(cls):
+            for field in ("passwordHash", "passwordSalt", "sessionToken"):
+                if field not in obj and field in old:
+                    obj[field] = old[field]
+            if isinstance(obj.get("password"), str) and obj["password"]:
+                set_password(obj, obj["password"])
         obj["objectId"] = object_id
         obj["createdAt"] = old.get("createdAt", ts)
         obj["updatedAt"] = ts
         store_object(cls, obj)
     log_line("  admin replaced %s/%s" % (cls, object_id))
     return jsonify({"ok": True, "updatedAt": ts})
+
+
+@app.route("/admin/api/classes/<cls>/<object_id>", methods=["DELETE"])
+def admin_delete_object(cls, object_id):
+    with STORAGE_LOCK:
+        deleted = delete_stored_object(cls, object_id)
+    if not deleted:
+        return error_response(404, 101, "Object not found.")
+    log_line("  admin deleted %s/%s" % (cls, object_id))
+    return jsonify({"ok": True})
 
 
 @app.route("/admin/api/files")
