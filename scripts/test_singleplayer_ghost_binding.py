@@ -23,9 +23,9 @@ def read(rva, size):
 source = (ROOT/'ExperimentalMenu/progression_ghost.h').read_text()
 assert read(0x7a4048+8,4) == struct.pack('<I',0x400000+0x2347e0)
 assert read(0x2347e0,6) == b'\xff\x25'+struct.pack('<I',0x400000+0x7a40c8)
-values = re.search(r'ghost_original_awards\[\]=\{([^}]+)\}', source)[1]
-assert bytes(int(x.strip(),0) for x in values.split(',')) == read(0x2346c2,0x4c5-0x456)
-assert 'base+0x7a4048' in source and 'base+0x2347e0' in source and 'base+0x7a40c8' in source
+values = re.search(r'ghost_original_awards\[\]\s*=\s*\{([^}]+)\}', source)[1]
+assert bytes(int(x.strip(), 0) for x in values.split(',') if x.strip()) == read(0x2346c2, 0x4c5 - 0x456)
+assert all(re.search(r'base\s*\+\s*' + addr, source) for addr in ('0x7a4048', '0x2347e0', '0x7a40c8'))
 code = read(0x234260+12,0x4c5)
 assert code[0x458:0x462] == bytes.fromhex('28d405000628ac070006')
 assert code[0x492:0x49a] == bytes.fromhex('1f201728800e0006')  # native friend award32
