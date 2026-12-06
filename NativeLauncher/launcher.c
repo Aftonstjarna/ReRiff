@@ -65,16 +65,17 @@ static const WCHAR *log_categories[]={L"launcher",L"connections",L"game",L"text"
 static const WCHAR *log_labels[]={L"Launcher",L"Connections, network and news",L"Menus, progression and saves",L"Unicode and song metadata",L"Font installation",L"Local server and helper",L"Updates",L"Installer",L"Python setup"};
 #define LOG_CATEGORY_COUNT (sizeof(log_categories)/sizeof(log_categories[0]))
 static HWND log_checkboxes[LOG_CATEGORY_COUNT];
-static HWND diagnostic_controls[24];static unsigned diagnostic_count;static BOOL creating_diagnostics;
-static HWND server_page_controls[40],language_page_controls[8];
+static HWND diagnostic_controls[32];static unsigned diagnostic_count;static BOOL creating_diagnostics;
+static HWND server_page_controls[40],language_page_controls[16];
 static unsigned server_page_count,language_page_count;
-static HWND graphics_controls[16];static unsigned graphics_count;static BOOL creating_graphics;
-static HWND controls_page_controls[CONTROLS_PART_COUNT][48];static unsigned controls_page_count[CONTROLS_PART_COUNT];static int controls_part=CONTROLS_HOTKEYS;static BOOL creating_controls;
+static HWND graphics_controls[32];static unsigned graphics_count;static BOOL creating_graphics;
+static HWND controls_page_controls[CONTROLS_PART_COUNT][64];static unsigned controls_page_count[CONTROLS_PART_COUNT];static int controls_part=CONTROLS_HOTKEYS;static BOOL creating_controls;
 static BOOL creating_languages,changing_language,creating_lastfm,creating_listenbrainz,creating_libre;
-static HWND libre_controls_group[12];static unsigned libre_count;
-static HWND listenbrainz_controls[12];static unsigned listenbrainz_count;
-static HWND lastfm_controls[16];static unsigned lastfm_count;
-static HWND mods_page_controls[8];static unsigned mods_page_count;static BOOL creating_mods;
+static HWND libre_controls_group[16];static unsigned libre_count;
+static HWND listenbrainz_controls[16];static unsigned listenbrainz_count;
+static HWND lastfm_controls[24];static unsigned lastfm_count;
+static HWND mods_page_controls[16];static unsigned mods_page_count;static BOOL creating_mods;
+static unsigned control_overflow_count;
 static void language_controls(void);
 
 static void path(WCHAR *out, const WCHAR *relative) {
@@ -403,6 +404,12 @@ static void begin(int action) {
     else { progress_set_bar(launcher_progress,0);busy=FALSE;lfm_controls();lb_controls();libre_controls(); EnableWindow(play_button,TRUE);EnableWindow(save_button,TRUE);EnableWindow(stop_button,TRUE);EnableWindow(update_button,TRUE);EnableWindow(experimental_checkbox,TRUE);SetWindowTextW(status,L"Could not start launcher worker."); }
 }
 
+#define ARRAY_CAP(a) (unsigned)(sizeof(a)/sizeof((a)[0]))
+static void register_page_control(HWND *list,unsigned *count,unsigned capacity,HWND handle) {
+    if(*count<capacity)list[(*count)++]=handle;
+    else control_overflow_count++;
+}
+
 static HWND control(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,int w,int h,int id) {
     HWND handle=CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y+34+((creating_lastfm||creating_listenbrainz||creating_libre)?24:0)+(creating_controls?18:0),w,h,window,(HMENU)(INT_PTR)id,GetModuleHandleW(NULL),NULL);
     /* Use the standard edit border under Wine. Its themed focus decoration
@@ -417,7 +424,7 @@ static HWND control(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,i
             FreeLibrary(theme);
         }
     }
-    if(handle){if(creating_graphics){if(graphics_count<16)graphics_controls[graphics_count++]=handle;}else if(creating_controls){if(controls_page_count[controls_part]<48)controls_page_controls[controls_part][controls_page_count[controls_part]++]=handle;}else if(creating_libre){if(libre_count<12)libre_controls_group[libre_count++]=handle;}else if(creating_listenbrainz){if(listenbrainz_count<12)listenbrainz_controls[listenbrainz_count++]=handle;}else if(creating_lastfm){if(lastfm_count<16)lastfm_controls[lastfm_count++]=handle;}else if(creating_diagnostics){if(diagnostic_count<24)diagnostic_controls[diagnostic_count++]=handle;}else if(creating_languages){if(language_page_count<8)language_page_controls[language_page_count++]=handle;}else if(creating_mods){if(mods_page_count<8)mods_page_controls[mods_page_count++]=handle;}else if(server_page_count<40)server_page_controls[server_page_count++]=handle;}
+    if(handle){if(creating_graphics)register_page_control(graphics_controls,&graphics_count,ARRAY_CAP(graphics_controls),handle);else if(creating_controls)register_page_control(controls_page_controls[controls_part],&controls_page_count[controls_part],ARRAY_CAP(controls_page_controls[controls_part]),handle);else if(creating_libre)register_page_control(libre_controls_group,&libre_count,ARRAY_CAP(libre_controls_group),handle);else if(creating_listenbrainz)register_page_control(listenbrainz_controls,&listenbrainz_count,ARRAY_CAP(listenbrainz_controls),handle);else if(creating_lastfm)register_page_control(lastfm_controls,&lastfm_count,ARRAY_CAP(lastfm_controls),handle);else if(creating_diagnostics)register_page_control(diagnostic_controls,&diagnostic_count,ARRAY_CAP(diagnostic_controls),handle);else if(creating_languages)register_page_control(language_page_controls,&language_page_count,ARRAY_CAP(language_page_controls),handle);else if(creating_mods)register_page_control(mods_page_controls,&mods_page_count,ARRAY_CAP(mods_page_controls),handle);else register_page_control(server_page_controls,&server_page_count,ARRAY_CAP(server_page_controls),handle);}
     SendMessageW(handle,WM_SETFONT,(WPARAM)font,TRUE);return handle;
 }
 
@@ -650,7 +657,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         tab.pszText=L"Last.fm";SendMessageW(scrobbling_tabs,TCM_INSERTITEMW,0,(LPARAM)&tab);
         tab.pszText=L"ListenBrainz";SendMessageW(scrobbling_tabs,TCM_INSERTITEMW,1,(LPARAM)&tab);
         tab.pszText=L"Libre.fm";SendMessageW(scrobbling_tabs,TCM_INSERTITEMW,2,(LPARAM)&tab);
-        control(L"STATIC",L"Riff Racer — Server settings",0,22,18,600,30,0);
+        control(L"STATIC",L"Riff Racer — Server settings",0,22,18,270,30,0);
         restart_note(L"Restart required",300,24,320);
         control(L"STATIC",L"",SS_ETCHEDHORZ,10,52,630,2,0);
         control(L"STATIC",L"Primary server",0,22,66,145,24,0);
@@ -728,7 +735,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         checkbox_help(graphics_framerate,L"Framerate limit. Refresh rate enables VSync; fixed FPS or Unlocked disables VSync. Shared with the in-game Graphics menu.");
         checkbox_help(graphics_scale,L"UI scale: Automatic or 25–100 in steps of five.");
         checkbox_help(graphics_recent,L"Recent Tracks limit. All tracks keeps the full saved catalogue. Restart required.");
-        restart_note(L"Restart required",22,330,590);
+        restart_note(L"Restart required",260,292,360);
         graphics_reload();creating_graphics=FALSE;
         controls_tabs=CreateWindowExW(0,WC_TABCONTROLW,L"",WS_CHILD|WS_TABSTOP|WS_CLIPSIBLINGS,22,40,600,28,window,NULL,GetModuleHandleW(NULL),NULL);
         SendMessageW(controls_tabs,WM_SETFONT,(WPARAM)font,TRUE);

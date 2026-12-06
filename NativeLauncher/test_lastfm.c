@@ -2,6 +2,64 @@
 #include "launcher.c"
 #undef wWinMain
 #define CHECK(x) do{if(!(x)){fprintf(stderr,"FAIL %d\n",__LINE__);return 1;}}while(0)
+static BOOL hwnd_in_list(HWND target,const HWND *list,unsigned count){
+    for(unsigned i=0;i<count;i++)if(list[i]==target)return TRUE;
+    return FALSE;
+}
+static BOOL is_shared_chrome(HWND item){
+    return item==launcher_tabs||item==scrobbling_tabs||item==controls_tabs
+        ||item==status_separator||item==status||item==launcher_progress
+        ||item==footer_separator||item==close_checkbox||item==play_button
+        ||item==update_button||item==experimental_checkbox;
+}
+static int verify_page_layout(HWND host,int page,int subtab){
+    RECT tabs,status_sep,footer_sep;
+    GetWindowRect(launcher_tabs,&tabs);
+    GetWindowRect(status_separator,&status_sep);
+    GetWindowRect(footer_separator,&footer_sep);
+    if(page==PAGE_CONTROLS)GetWindowRect(controls_tabs,&tabs);
+    else if(page==PAGE_SCROBBLING)GetWindowRect(scrobbling_tabs,&tabs);
+
+    const HWND *allowed=NULL;unsigned allowed_count=0;
+    if(page==PAGE_SERVERS){allowed=server_page_controls;allowed_count=server_page_count;}
+    else if(page==PAGE_GRAPHICS){allowed=graphics_controls;allowed_count=graphics_count;}
+    else if(page==PAGE_CONTROLS){allowed=controls_page_controls[subtab];allowed_count=controls_page_count[subtab];}
+    else if(page==PAGE_MODS){allowed=mods_page_controls;allowed_count=mods_page_count;}
+    else if(page==PAGE_LANGUAGES){allowed=language_page_controls;allowed_count=language_page_count;}
+    else if(page==PAGE_DIAGNOSTICS){allowed=diagnostic_controls;allowed_count=diagnostic_count;}
+    else if(page==PAGE_SCROBBLING){
+        if(subtab==0){allowed=lastfm_controls;allowed_count=lastfm_count;}
+        else if(subtab==1){allowed=listenbrainz_controls;allowed_count=listenbrainz_count;}
+        else{allowed=libre_controls_group;allowed_count=libre_count;}
+    }
+
+    HWND rects_hwnd[64];RECT rects[64];unsigned nrects=0;
+    for(HWND child=GetWindow(host,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)){
+        if(!IsWindowVisible(child)||is_shared_chrome(child))continue;
+        if(!hwnd_in_list(child,allowed,allowed_count)){
+            fprintf(stderr,"FAIL leaked control %p on page %d subtab %d\n",(void *)child,page,subtab);
+            return 0;
+        }
+        RECT rc;GetWindowRect(child,&rc);
+        if(page==PAGE_SERVERS&&rc.top>=footer_sep.top)continue;
+        if(rc.top<tabs.bottom||rc.bottom>status_sep.top){
+            fprintf(stderr,"FAIL bounds page %d subtab %d top=%ld bottom=%ld (tabs.bottom=%ld status_sep.top=%ld)\n",
+                page,subtab,(long)rc.top,(long)rc.bottom,(long)tabs.bottom,(long)status_sep.top);
+            return 0;
+        }
+        for(unsigned i=0;i<nrects;i++){
+            RECT hit;
+            if(IntersectRect(&hit,&rects[i],&rc)){
+                fprintf(stderr,"FAIL overlap page %d subtab %d (%ld,%ld,%ld,%ld) vs (%ld,%ld,%ld,%ld)\n",
+                    page,subtab,(long)rects[i].left,(long)rects[i].top,(long)rects[i].right,(long)rects[i].bottom,
+                    (long)rc.left,(long)rc.top,(long)rc.right,(long)rc.bottom);
+                return 0;
+            }
+        }
+        if(nrects<64){rects_hwnd[nrects]=child;rects[nrects]=rc;(void)rects_hwnd[nrects];nrects++;}
+    }
+    return 1;
+}
 int wmain(int argc,WCHAR **argv){
     char hash[33];CHECK(lfm_md5("api_keytestmethodauth.getTokensecret",hash));CHECK(!strcmp(hash,"0bf56d6ed6962e4fd19bdf818c538e65"));
     WCHAR text[128];CHECK(lfm_text("{\"session\":{\"name\":\"snow\"},\"token\":\"abc\"}","token",text,128)&&!wcscmp(text,L"abc"));
@@ -14,7 +72,7 @@ int wmain(int argc,WCHAR **argv){
     CHECK(WritePrivateProfileStringW(L"lastfm",L"session_key",L"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",ini));
     CHECK(WritePrivateProfileStringW(L"lastfm",L"username",L"fixture",ini));
     WNDCLASSW cls={0};cls.lpfnWndProc=procedure;cls.hInstance=GetModuleHandleW(NULL);cls.lpszClassName=L"LastFmInlineFixture";cls.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);CHECK(RegisterClassW(&cls));
-    busy=TRUE;HWND host=CreateWindowW(cls.lpszClassName,L"Last.fm inline fixture",WS_OVERLAPPEDWINDOW,0,0,660,615,NULL,NULL,cls.hInstance,NULL);CHECK(host);busy=FALSE;lfm_controls();ShowWindow(host,SW_SHOW);
+    busy=TRUE;HWND host=CreateWindowW(cls.lpszClassName,L"Last.fm inline fixture",WS_OVERLAPPEDWINDOW,0,0,660,615,NULL,NULL,cls.hInstance,NULL);CHECK(host);CHECK(control_overflow_count==0);busy=FALSE;lfm_controls();ShowWindow(host,SW_SHOW);
     SendMessageW(launcher_tabs,TCM_SETCURSEL,PAGE_SCROBBLING,0);select_launcher_page();CHECK(IsWindowVisible(lfm_link)&&IsWindowVisible(lfm_enabled)&&!IsWindowVisible(external));CHECK(GetParent(lfm_link)==host);
     GetWindowTextW(lfm_link,text,128);CHECK(!wcscmp(text,L"Link account"));
     CHECK(WritePrivateProfileStringW(L"lastfm",L"api_key",L"",ini));lfm_controls();
@@ -77,12 +135,28 @@ int wmain(int argc,WCHAR **argv){
         CHECK(IsWindowVisible(graphics_bloom)==(page==PAGE_GRAPHICS));
         CHECK(IsWindowVisible(graphics_dof)==(page==PAGE_GRAPHICS));
         CHECK(IsWindowVisible(graphics_framerate)==(page==PAGE_GRAPHICS));
+        CHECK(IsWindowVisible(graphics_save)==(page==PAGE_GRAPHICS));
         CHECK(IsWindowVisible(controls_controller_bindings[0])==(page==PAGE_CONTROLS));
         CHECK(!IsWindowVisible(controls_photo_enable));
         CHECK(IsWindowVisible(language_checkbox)==(page==PAGE_LANGUAGES));
         CHECK(IsWindowVisible(logging_checkbox)==(page==PAGE_DIAGNOSTICS));
         CHECK(IsWindowVisible(external)==(page==PAGE_SERVERS));
         CHECK(IsWindowVisible(lfm_key_field)==(page==PAGE_SCROBBLING));CHECK(!IsWindowVisible(lb_token));CHECK(IsWindowVisible(scrobbling_tabs)==(page==PAGE_SCROBBLING));
+        if(page==PAGE_CONTROLS){
+            for(int sub=0;sub<CONTROLS_PART_COUNT;sub++){
+                SendMessageW(controls_tabs,TCM_SETCURSEL,sub,0);select_launcher_page();
+                CHECK(verify_page_layout(host,PAGE_CONTROLS,sub));
+            }
+            SendMessageW(controls_tabs,TCM_SETCURSEL,CONTROLS_CONTROLLER,0);select_launcher_page();
+        }else if(page==PAGE_SCROBBLING){
+            for(int sub=0;sub<3;sub++){
+                SendMessageW(scrobbling_tabs,TCM_SETCURSEL,sub,0);select_launcher_page();
+                CHECK(verify_page_layout(host,PAGE_SCROBBLING,sub));
+            }
+            SendMessageW(scrobbling_tabs,TCM_SETCURSEL,0,0);select_launcher_page();
+        }else{
+            CHECK(verify_page_layout(host,page,0));
+        }
     }
     SendMessageW(launcher_tabs,TCM_SETCURSEL,PAGE_GRAPHICS,0);select_launcher_page();
     CHECK(GetFocus()==graphics_resolution);
