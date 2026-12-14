@@ -132,6 +132,20 @@ static void *race_sign_strips[4];
 static int race_sign_strip_count;
 static void *race_sign_manager;
 static BOOL race_sign_announced;
+static inline void race_visual_unclip(void *visual) {
+    RrSceneVisual *v = (RrSceneVisual *)visual;
+    v->render_mask = 0x0FFF;
+    v->cull_flags &= (uint8_t)~1U;
+}
+static inline void race_visual_show(void *visual) {
+    ((RrSceneVisual *)visual)->visible = 1;
+    race_visual_unclip(visual);
+}
+static inline void race_visual_hide(void *visual) {
+    RrSceneVisual *v = (RrSceneVisual *)visual;
+    v->visible = 0;
+    v->render_mask = 0;
+}
 __declspec(dllexport) int __cdecl ReRiffConfigureCullingVisible(void *callback) {
     if (!callback)
         return 0;
@@ -166,7 +180,8 @@ static void race_culling_force_custom(BYTE *strip, BOOL visible) {
     BYTE *custom = *(BYTE **)(strip + 256);
     if (!custom || !readable(custom, 180))
         return;
-    *((BYTE *)custom + 20) = visible ? 1 : 0;
+    RrSceneVisual *cv = (RrSceneVisual *)custom;
+    cv->visible = visible ? 1 : 0;
     if (!visible) {
         /* Hiding only the custom mesh left its rail/sign visuals visible, so a
          * "culled" crossing loop still appeared as a ring of neon rails. */
@@ -178,15 +193,14 @@ static void race_culling_force_custom(BYTE *strip, BOOL visible) {
                 void *rail = *slot;
                 if (!rail || !readable(rail, 132))
                     continue;
-                *((BYTE *)rail + 20) = 0;
+                ((RrSceneVisual *)rail)->visible = 0;
                 if (race_culling_visual)
                     race_culling_visual(rail, 0);
             }
         }
         return;
     }
-    *((BYTE *)custom + 137) &= (BYTE)~1;
-    *((DWORD *)((BYTE *)custom + 128)) = 0x0FFF;
+    race_visual_unclip(custom);
     BYTE *shader = *(BYTE **)(custom + 152);
     if (shader && readable(shader, 1592)) {
         *((float *)(shader + 1576)) = 0.0f;
@@ -203,12 +217,12 @@ static void race_culling_force_custom(BYTE *strip, BOOL visible) {
             void *rail = *slot;
             if (!rail || !readable(rail, 132))
                 continue;
-            BOOL was_hidden = *((BYTE *)rail + 20) == 0;
-            *((BYTE *)rail + 20) = visible ? 1 : 0;
+            RrSceneVisual *rv = (RrSceneVisual *)rail;
+            BOOL was_hidden = rv->visible == 0;
+            rv->visible = visible ? 1 : 0;
             if (!visible)
                 continue;
-            *((BYTE *)rail + 137) &= (BYTE)~1;
-            *((DWORD *)((BYTE *)rail + 128)) = 0x0FFF;
+            race_visual_unclip(rail);
             if (was_hidden && race_culling_visual)
                 race_culling_visual(rail, 1);
         }

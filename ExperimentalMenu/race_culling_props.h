@@ -3,7 +3,7 @@ static BOOL race_culling_paused(BYTE *base) {
     if (!readable(base + 0x7d6668, 4))
         return FALSE;
     void *race = *(void **)(base + 0x7d6668);
-    return readable(race, 13) && *((BYTE *)race + 12) != 0;
+    return readable(race, 13) && ((const RrRaceManager *)race)->paused != 0;
 }
 
 static void race_culling_apply(void *manager, BOOL paused) {
@@ -89,7 +89,7 @@ static BOOL race_prop_keep(void *object, size_t dead_offset) {
         void *visual = readable(prop + 288, 4) ? *(void **)(prop + 288) : NULL;
         if (!visual || !readable(visual, 132))
             return TRUE;
-        return race_prop_along_ok((float *)((BYTE *)visual + 76));
+        return race_prop_along_ok(((RrSceneVisual *)visual)->position);
     }
     if (dead_offset == 121) {
         BYTE *node = (BYTE *)object;
@@ -104,7 +104,7 @@ static BOOL race_prop_keep(void *object, size_t dead_offset) {
             void *visual = readable(piece + 16, 4) ? *(void **)(piece + 16) : NULL;
             if (!visual || !readable(visual, 132))
                 continue;
-            return race_prop_along_ok((float *)((BYTE *)visual + 76));
+            return race_prop_along_ok(((RrSceneVisual *)visual)->position);
         }
     }
     return TRUE;
@@ -275,9 +275,7 @@ static void race_culling_props(BYTE *base) {
             /* Do not touch gaPropBase+496/+464. Those drive the prop's own
              * setVisible bookkeeping; clearing them made destructible props
              * (barricades/fences) stop drawing. Only push the visual itself. */
-            *((DWORD *)((BYTE *)visual + 128)) = 0x0FFF;
-            *((BYTE *)visual + 137) &= (BYTE)~1; /* disable view-frustum culling */
-            *((BYTE *)visual + 20) = 1;
+            race_visual_show(visual);
             race_culling_visual(visual, 1);
             race_culling_prop_forced++;
         }
@@ -304,8 +302,7 @@ static void race_culling_props(BYTE *base) {
             /* Leave the piece's own visible flag alone: a broken-off piece is
              * hidden by gaPropNodes and must stay hidden. Only widen its draw
              * mask and clear the frustum flag. */
-            *((DWORD *)((BYTE *)visual + 128)) = 0x0FFF;
-            *((BYTE *)visual + 137) &= (BYTE)~1;
+            race_visual_unclip(visual);
             race_culling_prop_forced++;
         }
     }
@@ -341,9 +338,7 @@ static void race_culling_ramps(BYTE *base) {
         void *visual = *(void **)ramp;
         if (!readable(visual, 132))
             continue;
-        *((BYTE *)visual + 20) = 1;
-        *((DWORD *)((BYTE *)visual + 128)) = 0x0FFF;
-        *((BYTE *)visual + 137) &= (BYTE)~1; /* disable view-frustum culling */
+        race_visual_show(visual);
         race_culling_visual(visual, 1);
         race_culling_ramp_forced++;
     }
@@ -367,7 +362,7 @@ static float race_culling_player_distance(BYTE *base) {
     void *tracker = *(void **)((BYTE *)local + 4);
     if (!readable(tracker, 124))
         return 0.0f;
-    return *((float *)((BYTE *)tracker + 120));
+    return ((const RrTrackTracker *)tracker)->distance;
 }
 static void race_culling_hide_block(BYTE *blocks, BYTE *block, void **visuals) {
     int index = *((int *)(block + 80));
@@ -379,8 +374,7 @@ static void race_culling_hide_block(BYTE *blocks, BYTE *block, void **visuals) {
     void *visual = *slot;
     if (!visual || !readable(visual, 132))
         return;
-    *((BYTE *)visual + 20) = 0;
-    *((DWORD *)((BYTE *)visual + 128)) = 0;
+    race_visual_hide(visual);
     if (race_culling_visual)
         race_culling_visual(visual, 0);
     (void)blocks;

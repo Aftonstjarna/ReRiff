@@ -299,4 +299,133 @@ typedef struct RrAudioDecoderVtbl {
 
 RR_LAYOUT_ASSERT(sizeof(RrAudioDecoderVtbl) == 40, "RrAudioDecoderVtbl size");
 
+/* Scene elVisual / elVisual3d / elVisualCustom prefix. */
+typedef struct RrSceneVisual {
+    uint8_t _pad_00[0x14];
+    uint8_t visible;      /* +0x14 (20) */
+    uint8_t _pad_15[0x0f];
+    uint32_t model_token; /* +0x24 (36) */
+    union {
+        float matrix[12]; /* +0x28..+0x57 (3x4 transform) */
+        struct {
+            float basis[9];    /* +0x28 (40) */
+            float position[3]; /* +0x4c (76) */
+        };
+    };
+    uint8_t _pad_58[0x28];
+    uint32_t render_mask; /* +0x80 (128) */
+    uint8_t _pad_84[0x05];
+    uint8_t cull_flags;   /* +0x89 (137) */
+} RrSceneVisual;
+
+RR_LAYOUT_ASSERT(offsetof(RrSceneVisual, visible) == 0x14, "RrSceneVisual.visible");
+RR_LAYOUT_ASSERT(offsetof(RrSceneVisual, model_token) == 0x24, "RrSceneVisual.model_token");
+RR_LAYOUT_ASSERT(offsetof(RrSceneVisual, matrix) == 0x28, "RrSceneVisual.matrix");
+RR_LAYOUT_ASSERT(offsetof(RrSceneVisual, position) == 0x4c, "RrSceneVisual.position");
+RR_LAYOUT_ASSERT(offsetof(RrSceneVisual, render_mask) == 0x80, "RrSceneVisual.render_mask");
+RR_LAYOUT_ASSERT(offsetof(RrSceneVisual, cull_flags) == 0x89, "RrSceneVisual.cull_flags");
+
+/* Player track progress tracker. */
+typedef struct RrTrackTracker {
+    uint8_t _pad_00[0x74];
+    float track_length; /* +0x74 (116) */
+    float distance;     /* +0x78 (120) */
+} RrTrackTracker;
+
+RR_LAYOUT_ASSERT(offsetof(RrTrackTracker, track_length) == 0x74, "RrTrackTracker.track_length");
+RR_LAYOUT_ASSERT(offsetof(RrTrackTracker, distance) == 0x78, "RrTrackTracker.distance");
+
+/* gaRaceManager singleton prefix. */
+typedef struct RrRaceManager {
+    uint8_t _pad_00[0x04];
+    void *pace_marker; /* +0x04 */
+    uint8_t _pad_08[0x04];
+    uint8_t paused;    /* +0x0c (12) */
+} RrRaceManager;
+
+RR_LAYOUT_ASSERT(offsetof(RrRaceManager, pace_marker) == 0x04, "RrRaceManager.pace_marker");
+RR_LAYOUT_ASSERT(offsetof(RrRaceManager, paused) == 0x0c, "RrRaceManager.paused");
+
+/* gaCameraSet layout used by race_camera.h and race_culling_signs.h. */
+typedef struct RrCameraSet {
+    uint8_t _pad_00[0x04];
+    void *player;               /* +0x04 */
+    void *viewport;             /* +0x08 */
+    void **cameras_begin;       /* +0x0c */
+    void **cameras_end;         /* +0x10 */
+    uint8_t _pad_14[0x18];
+    int32_t active_mode;        /* +0x2c (44) */
+    uint8_t _pad_30[0x20];
+    uint8_t auto_switch;        /* +0x50 (80) */
+    uint8_t _pad_51[0x13];
+    int32_t pending_mode;       /* +0x64 (100) */
+    uint8_t _pad_68[0x04];
+    int32_t pending_transition; /* +0x6c (108) */
+} RrCameraSet;
+
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, player) == 0x04, "RrCameraSet.player");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, viewport) == 0x08, "RrCameraSet.viewport");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, cameras_begin) == 0x0c, "RrCameraSet.cameras_begin");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, cameras_end) == 0x10, "RrCameraSet.cameras_end");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, active_mode) == 0x2c, "RrCameraSet.active_mode");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, auto_switch) == 0x50, "RrCameraSet.auto_switch");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, pending_mode) == 0x64, "RrCameraSet.pending_mode");
+RR_LAYOUT_ASSERT(offsetof(RrCameraSet, pending_transition) == 0x6c,
+                 "RrCameraSet.pending_transition");
+
+/* gaCameraBase / gaCameraChase / gaCameraOrbit fields used by race_camera.h. */
+typedef struct RrGameCamera {
+    uint8_t _pad_00[0x08];
+    int32_t mode;          /* +0x08 */
+    uint8_t active;        /* +0x0c (12) */
+    uint8_t _pad_0d[0x03];
+    float weight;          /* +0x10 (16) */
+    float blend;           /* +0x14 (20) */
+    uint8_t _pad_18[0x18];
+    float fov;             /* +0x30 (48) */
+    uint8_t _pad_34[0x04];
+    float transform[12];   /* +0x38 (56) */
+    uint8_t _pad_68[0x60];
+    float look_target[3];  /* +0xc8 (200) */
+    float orbit_pitch;     /* +0xd4 (212) */
+    float orbit_distance;  /* +0xd8 (216) */
+    float orbit_yaw;       /* +0xdc (220) */
+} RrGameCamera;
+
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, mode) == 0x08, "RrGameCamera.mode");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, active) == 0x0c, "RrGameCamera.active");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, weight) == 0x10, "RrGameCamera.weight");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, blend) == 0x14, "RrGameCamera.blend");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, fov) == 0x30, "RrGameCamera.fov");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, transform) == 0x38, "RrGameCamera.transform");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, look_target) == 0xc8, "RrGameCamera.look_target");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, orbit_pitch) == 0xd4, "RrGameCamera.orbit_pitch");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, orbit_distance) == 0xd8, "RrGameCamera.orbit_distance");
+RR_LAYOUT_ASSERT(offsetof(RrGameCamera, orbit_yaw) == 0xdc, "RrGameCamera.orbit_yaw");
+
+/* Final elCamera view/projection fields. */
+typedef struct RrRenderCamera {
+    uint8_t _pad_00[0x0c];
+    float far_clip;         /* +0x0c (12) */
+    uint8_t _pad_10[0x20];
+    float fov;              /* +0x30 (48) */
+    uint8_t _pad_34[0x10];
+    float view_matrix[12];  /* +0x44 (68) */
+} RrRenderCamera;
+
+RR_LAYOUT_ASSERT(offsetof(RrRenderCamera, far_clip) == 0x0c, "RrRenderCamera.far_clip");
+RR_LAYOUT_ASSERT(offsetof(RrRenderCamera, fov) == 0x30, "RrRenderCamera.fov");
+RR_LAYOUT_ASSERT(offsetof(RrRenderCamera, view_matrix) == 0x44, "RrRenderCamera.view_matrix");
+
+/* gaAudioManager music-pause fields used by photo mode. */
+typedef struct RrAudioManager {
+    uint8_t _pad_00[0x64];
+    void *music_source;   /* +0x64 (100) */
+    uint8_t _pad_68[0x05];
+    uint8_t music_paused; /* +0x6d (109) */
+} RrAudioManager;
+
+RR_LAYOUT_ASSERT(offsetof(RrAudioManager, music_source) == 0x64, "RrAudioManager.music_source");
+RR_LAYOUT_ASSERT(offsetof(RrAudioManager, music_paused) == 0x6d, "RrAudioManager.music_paused");
+
 #endif /* RERIFF_GAME_LAYOUTS_H */

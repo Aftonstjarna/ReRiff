@@ -23,8 +23,8 @@ static BOOL race_culling_player_state(BYTE *base, float *distance, float *progre
     void *tracker = *(void **)((BYTE *)local + 4);
     if (!readable(tracker, 124))
         return FALSE;
-    float total = *((float *)((BYTE *)tracker + 116)),
-          position = *((float *)((BYTE *)tracker + 120));
+    float total = ((const RrTrackTracker *)tracker)->track_length,
+          position = ((const RrTrackTracker *)tracker)->distance;
     if (distance)
         *distance = position;
     if (progress)
@@ -42,7 +42,7 @@ static void *race_culling_camera_player(BYTE *base) {
     void *set = ((void **)manager)[0];
     if (!readable(set, 8))
         return NULL;
-    void *player = *(void **)((BYTE *)set + 4);
+    void *player = ((const RrCameraSet *)set)->player;
     return readable(player, 76) ? player : NULL;
 }
 /* gaPaceMarker.get() is ((uint*)gaRaceManager)[1]; the race manager pointer
@@ -53,7 +53,7 @@ static void *race_culling_pace(BYTE *base) {
     BYTE *race = *(BYTE **)(base + 0x7d6668);
     if (!readable(race, 8))
         return NULL;
-    void *pace = *(void **)(race + 4);
+    void *pace = ((const RrRaceManager *)race)->pace_marker;
     return readable(pace, 12) ? pace : NULL;
 }
 static BOOL race_culling_trackgen(BYTE *base, float *song_len, float *track_len, float *zone) {
@@ -98,8 +98,7 @@ static void race_culling_sign_hide_extras(BYTE *strip) {
         return;
     BYTE *custom = *(BYTE **)(strip + 256);
     if (custom && readable(custom, 132)) {
-        *((BYTE *)custom + 20) = 0;
-        *((DWORD *)((BYTE *)custom + 128)) = 0;
+        race_visual_hide(custom);
         if (race_culling_visual)
             race_culling_visual(custom, 0);
     }
@@ -108,7 +107,7 @@ static void race_culling_sign_hide_extras(BYTE *strip) {
         if (two && readable(two, 132)) {
             /* elVisual2d shares elVisual's visible byte at +20. Do not touch
              * +128 here; that mask belongs to the 3D visual layout. */
-            *((BYTE *)two + 20) = 0;
+            ((RrSceneVisual *)two)->visible = 0;
             if (race_culling_visual)
                 race_culling_visual(two, 0);
         }
@@ -123,8 +122,7 @@ static void race_culling_sign_hide(BYTE *strip) {
             void *sign = *(void **)(strip + off + i * 4);
             if (!sign || !readable(sign, 132))
                 continue;
-            *((BYTE *)sign + 20) = 0;
-            *((DWORD *)((BYTE *)sign + 128)) = 0;
+            race_visual_hide(sign);
             if (race_culling_visual)
                 race_culling_visual(sign, 0);
         }
@@ -138,20 +136,18 @@ static void race_culling_sign_present(BYTE *strip) {
     for (int i = 0; i < 8; i++) {
         void *base = *(void **)(strip + 268 + i * 4);
         if (base && readable(base, 132)) {
-            float *translation = (float *)((BYTE *)base + 76);
+            RrSceneVisual *bv = (RrSceneVisual *)base;
+            float *translation = bv->position;
             if (translation[0] != 0.0f || translation[1] != 0.0f || translation[2] != 0.0f) {
-                *((BYTE *)base + 20) = 1;
+                bv->visible = 1;
                 if (race_culling_visual)
                     race_culling_visual(base, 1);
             }
-            *((DWORD *)((BYTE *)base + 128)) = 0x0FFF;
-            *((BYTE *)base + 137) &= (BYTE)~1;
+            race_visual_unclip(base);
         }
         void *glow = *(void **)(strip + 300 + i * 4);
-        if (glow && readable(glow, 132)) {
-            *((DWORD *)((BYTE *)glow + 128)) = 0x0FFF;
-            *((BYTE *)glow + 137) &= (BYTE)~1;
-        }
+        if (glow && readable(glow, 132))
+            race_visual_unclip(glow);
     }
 }
 static void race_culling_sign_link(BYTE *strip, BYTE *main) {
@@ -311,17 +307,18 @@ static void race_culling_sign_tick(BYTE *base) {
     }
     if (race_culling_trace && (race_culling_frames % 120) == 0) {
         void *visual = *(void **)((BYTE *)race_sign_strips[0] + 268);
-        float *matrix = (visual && readable(visual, 132)) ? (float *)((BYTE *)visual + 76) : NULL;
+        float *matrix = (visual && readable(visual, 132)) ? ((RrSceneVisual *)visual)->position : NULL;
         int live_placed = 0, live_visible = 0;
         if (readable(main, 424)) {
             for (int i = 0; i < 8; i++) {
                 void *base = *(void **)(main + 268 + i * 4);
                 if (!base || !readable(base, 132))
                     continue;
-                float *translation = (float *)((BYTE *)base + 76);
+                const RrSceneVisual *bv = (const RrSceneVisual *)base;
+                const float *translation = bv->position;
                 if (translation[0] != 0.0f || translation[1] != 0.0f || translation[2] != 0.0f)
                     live_placed++;
-                if (*((BYTE *)base + 20) == 1)
+                if (bv->visible == 1)
                     live_visible++;
             }
         }

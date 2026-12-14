@@ -55,6 +55,27 @@ int main(void) {
     CHECK(offsetof(RrDecodeWorkerThread, input_buf) == 0x44);
     CHECK(offsetof(RrDecodeWorkerThread, title) == 0x4c);
     CHECK(offsetof(RrDecodeWorkerThread, artist) == 0x14c);
+    CHECK(offsetof(RrSceneVisual, visible) == 0x14);
+    CHECK(offsetof(RrSceneVisual, model_token) == 0x24);
+    CHECK(offsetof(RrSceneVisual, position) == 0x4c);
+    CHECK(offsetof(RrSceneVisual, render_mask) == 0x80);
+    CHECK(offsetof(RrSceneVisual, cull_flags) == 0x89);
+    CHECK(offsetof(RrTrackTracker, track_length) == 0x74);
+    CHECK(offsetof(RrTrackTracker, distance) == 0x78);
+    CHECK(offsetof(RrRaceManager, pace_marker) == 0x04);
+    CHECK(offsetof(RrRaceManager, paused) == 0x0c);
+    CHECK(offsetof(RrCameraSet, active_mode) == 0x2c);
+    CHECK(offsetof(RrCameraSet, auto_switch) == 0x50);
+    CHECK(offsetof(RrCameraSet, pending_mode) == 0x64);
+    CHECK(offsetof(RrCameraSet, pending_transition) == 0x6c);
+    CHECK(offsetof(RrGameCamera, fov) == 0x30);
+    CHECK(offsetof(RrGameCamera, transform) == 0x38);
+    CHECK(offsetof(RrGameCamera, look_target) == 0xc8);
+    CHECK(offsetof(RrGameCamera, orbit_yaw) == 0xdc);
+    CHECK(offsetof(RrRenderCamera, far_clip) == 0x0c);
+    CHECK(offsetof(RrRenderCamera, view_matrix) == 0x44);
+    CHECK(offsetof(RrAudioManager, music_source) == 0x64);
+    CHECK(offsetof(RrAudioManager, music_paused) == 0x6d);
 
     puts("PASS: game_layouts");
     return 0;
