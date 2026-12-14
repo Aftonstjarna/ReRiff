@@ -30,8 +30,11 @@ static BOOL first_prestige_artwork(void *ui) {
     if (!progression_probe_read(base + 0x80d408, &graphics, 4) || !readable(graphics, 4) ||
         !readable(*(void ***)graphics, 31 * 4) || (*(void ***)graphics)[30] != base + 0x94d60 ||
         !readable(base + 0x18a90, sizeof(ctor)) || memcmp(base + 0x18a90, ctor, sizeof(ctor)) ||
-        !progression_probe_read((BYTE *)ui + 12, &definitions, 4) ||
-        !progression_probe_read((BYTE *)ui + 16, &count, 4) || count < 188 || count > 4096 ||
+        !progression_probe_read((BYTE *)ui + offsetof(RrUiSpriteManager, definitions), &definitions,
+                                4) ||
+        !progression_probe_read((BYTE *)ui + offsetof(RrUiSpriteManager, definition_count), &count,
+                                4) ||
+        count < 188 || count > 4096 ||
         !readable(definitions, count * 100))
         return FALSE;
     typedef void *(__thiscall * Token)(int *, const char *);

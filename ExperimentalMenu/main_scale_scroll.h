@@ -11,10 +11,10 @@ static struct {
     float y, sx, sy;
 } main_scale_rows[11];
 static void main_scale_layout(void *menu) {
-    DWORD mask = *(DWORD *)((BYTE *)((void **)menu)[46] + 40);
+    DWORD mask = ui_menu_screen_mask(menu);
     for (int i = 0; i < main_scale_count; i++) {
         void *row = main_scale_rows[i].item;
-        move_item(row, ((float *)row)[8], main_scale_top + (i - main_scale_first) * main_scale_gap);
+        move_item(row, ui_item_x(row), main_scale_top + (i - main_scale_first) * main_scale_gap);
         row_visible(row, i >= main_scale_first && i < main_scale_first + main_scale_visible, mask);
     }
 }
@@ -35,7 +35,7 @@ static void __thiscall main_scale_direction(void *item, DWORD key, unsigned devi
             if (main_scale_owner && (key == 64 || key == 128)) {
                 int id = ((int *)item)[key == 64 ? 39 : 40];
                 for (int j = 0; j < main_scale_count; j++)
-                    if (((int *)main_scale_rows[j].item)[2] == id) {
+                    if (ui_item_id(main_scale_rows[j].item) == id) {
                         if (j < main_scale_first)
                             main_scale_to(main_scale_owner, j);
                         else if (j >= main_scale_first + main_scale_visible)
@@ -126,8 +126,8 @@ static void main_scale_scroll_init(void *menu) {
         for (int i = 0; i < main_scale_count; i++) {
             void *row = main_scale_rows[i].item;
             scale_item(row, main_scale_rows[i].sx, main_scale_rows[i].sy);
-            move_item(row, ((float *)row)[8], main_scale_rows[i].y);
-            row_visible(row, TRUE, *(DWORD *)((BYTE *)((void **)menu)[46] + 40));
+            move_item(row, ui_item_x(row), main_scale_rows[i].y);
+            row_visible(row, TRUE, ui_menu_screen_mask(menu));
         }
         main_scale_count = 0;
         main_scale_owner = NULL;
@@ -162,9 +162,9 @@ static void main_scale_scroll_init(void *menu) {
 static void main_scale_reveal(void *menu) {
     if (main_scale_owner != menu)
         return;
-    int focused = ((int *)menu)[11];
+    int focused = ui_menu_focus_id(menu);
     for (int i = 0; i < main_scale_count; i++)
-        if (((int *)main_scale_rows[i].item)[2] == focused) {
+        if (ui_item_id(main_scale_rows[i].item) == focused) {
             if (i < main_scale_first)
                 main_scale_to(menu, i);
             else if (i >= main_scale_first + main_scale_visible)
@@ -176,7 +176,7 @@ static void main_scale_reveal(void *menu) {
 static void main_scale_tick(void *menu) {
     if (main_scale_owner != menu)
         return;
-    BOOL active = ((int *)menu)[102] == 0 && *(DWORD *)((BYTE *)((void **)menu)[46] + 40);
+    BOOL active = ((int *)menu)[102] == 0 && ui_menu_screen_mask(menu);
     InterlockedExchange(&main_scale_active, active && main_scale_reel != NULL);
     int before = main_scale_first;
     if (active && main_scale_reel) {

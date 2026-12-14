@@ -468,7 +468,7 @@ static void aa_connect_navigation(void *menu) {
     void *items[4] = {full, apply, left, right};
     for (int i = 0; i < 4; i++) {
         aa_navigation[i].item = items[i];
-        memcpy(aa_navigation[i].links, (BYTE *)items[i] + 0x98, sizeof(aa_navigation[i].links));
+        memcpy(aa_navigation[i].links, ui_item_nav_ptr(items[i]), sizeof(aa_navigation[i].links));
     }
     int apply_id = ui_item_id(apply);
     /* Native direction handler 0x44AA60: mode 1 uses IDs at +9C/+A0 for
@@ -734,7 +734,7 @@ static void __thiscall aa_graphics_cleanup(void *menu, void *screen, void *lower
         menu_item(((void **)menu)[66], apply_was_menu_item);
         for (int i = 0; i < 4; i++)
             if (aa_navigation[i].item) {
-                memcpy((BYTE *)aa_navigation[i].item + 0x98, aa_navigation[i].links,
+                memcpy(ui_item_nav_ptr(aa_navigation[i].item), aa_navigation[i].links,
                        sizeof(aa_navigation[i].links));
                 aa_navigation[i].item = NULL;
             }

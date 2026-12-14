@@ -13,7 +13,8 @@ static ScreenFn progression_cleanup_original;
 static BOOL progression_badge_child(void *number, void *child) {
     if (!child || !readable(number, 404))
         return FALSE;
-    void **begin = *(void ***)((BYTE *)number + 376), **end = *(void ***)((BYTE *)number + 380);
+    void **begin, **end;
+    ui_item_children(number, &begin, &end);
     uintptr_t size = (uintptr_t)end - (uintptr_t)begin;
     if ((uintptr_t)end < (uintptr_t)begin || size > 64 * sizeof(void *) || size % sizeof(void *) ||
         !readable(begin, size))
@@ -54,15 +55,15 @@ static BOOL progression_badge_ink(void *number, WCHAR digit, float line_height, 
                                   float *centre) {
     if (!readable(number, 484))
         return FALSE;
-    BYTE *font = *(BYTE **)((BYTE *)number + 0x1cc);
+    const RrFont *font = (const RrFont *)((const RrUiItem *)number)->font_object;
     if (!readable(font, 0x70))
         return FALSE;
-    BYTE *begin = *(BYTE **)(font + 0x28), *end = *(BYTE **)(font + 0x2c);
+    BYTE *begin = (BYTE *)font->begin, *end = (BYTE *)font->end;
     uintptr_t size = (uintptr_t)end - (uintptr_t)begin;
-    if ((uintptr_t)end < (uintptr_t)begin || size > 65536 * 44 || size % 44 ||
-        !readable(begin, size))
+    if ((uintptr_t)end < (uintptr_t)begin || size > 65536 * sizeof(RrFontGlyph) ||
+        size % sizeof(RrFontGlyph) || !readable(begin, size))
         return FALSE;
-    float texture_height = *(float *)(font + 0x14);
+    float texture_height = font->texture_height;
     if (!(texture_height > 0 && texture_height <= 32768))
         return FALSE;
     for (BYTE *glyph = begin; glyph < end; glyph += 44)

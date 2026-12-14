@@ -90,6 +90,11 @@ typedef struct RrUiItem {
     uint8_t _pad_b4[0xbc];  /* +0xb4..+0x16f */
     uint32_t dirty_flags;   /* +0x170 (kUiItemDirtyFlagsOffset) */
     uint32_t flags;         /* +0x174 (kUiItemFlagsOffset) */
+    void **children_begin;        /* +0x178 (kUiItemChildrenOffset) */
+    void **children_end;          /* +0x17c */
+    void **children_capacity_end; /* +0x180 */
+    uint8_t _pad_184[0x48];       /* +0x184..+0x1cb */
+    void *font_object;            /* +0x1cc (kUiItemFontObjectOffset) */
 } RrUiItem;
 
 RR_LAYOUT_ASSERT(offsetof(RrUiItem, id) == 0x08, "RrUiItem.id");
@@ -109,6 +114,50 @@ RR_LAYOUT_ASSERT(offsetof(RrUiItem, nav_right) == 0xa8, "RrUiItem.nav_right");
 RR_LAYOUT_ASSERT(offsetof(RrUiItem, scale_x) == 0xac, "RrUiItem.scale_x");
 RR_LAYOUT_ASSERT(offsetof(RrUiItem, dirty_flags) == 0x170, "RrUiItem.dirty_flags");
 RR_LAYOUT_ASSERT(offsetof(RrUiItem, flags) == 0x174, "RrUiItem.flags");
+RR_LAYOUT_ASSERT(offsetof(RrUiItem, children_begin) == 0x178, "RrUiItem.children_begin");
+RR_LAYOUT_ASSERT(offsetof(RrUiItem, children_end) == 0x17c, "RrUiItem.children_end");
+RR_LAYOUT_ASSERT(offsetof(RrUiItem, children_capacity_end) == 0x180,
+                 "RrUiItem.children_capacity_end");
+RR_LAYOUT_ASSERT(offsetof(RrUiItem, font_object) == 0x1cc, "RrUiItem.font_object");
+
+/* Native elUI sprite descriptor table matching rr::recovered::ui::UiSpriteManager. */
+typedef struct RrUiSpriteManager {
+    uint8_t _pad_00[0x0c];
+    void *definitions;         /* +0x0c */
+    uint32_t definition_count; /* +0x10 */
+} RrUiSpriteManager;
+
+RR_LAYOUT_ASSERT(offsetof(RrUiSpriteManager, definitions) == 0x0c,
+                 "RrUiSpriteManager.definitions");
+RR_LAYOUT_ASSERT(offsetof(RrUiSpriteManager, definition_count) == 0x10,
+                 "RrUiSpriteManager.definition_count");
+
+/* Native font glyph and font table matching rr::recovered::input_font::{FontGlyph,Font}. */
+typedef struct RrFontGlyph {
+    uint8_t _raw[0x2c];
+} RrFontGlyph;
+
+RR_LAYOUT_ASSERT(sizeof(RrFontGlyph) == 0x2c, "RrFontGlyph size");
+
+typedef struct RrFont {
+    uint8_t _pad_00[0x14];
+    float texture_height;     /* +0x14 */
+    uint8_t _pad_18[0x10];
+    void *begin;              /* +0x28 */
+    void *end;                /* +0x2c */
+    uint32_t _pad_30;         /* +0x30 */
+    void *fallback;           /* +0x34 */
+    RrFontGlyph line_break;   /* +0x38..+0x63 */
+    uint32_t _pad_64;         /* +0x64 */
+    struct RrFont *alternate; /* +0x68 */
+} RrFont;
+
+RR_LAYOUT_ASSERT(offsetof(RrFont, texture_height) == 0x14, "RrFont.texture_height");
+RR_LAYOUT_ASSERT(offsetof(RrFont, begin) == 0x28, "RrFont.begin");
+RR_LAYOUT_ASSERT(offsetof(RrFont, end) == 0x2c, "RrFont.end");
+RR_LAYOUT_ASSERT(offsetof(RrFont, fallback) == 0x34, "RrFont.fallback");
+RR_LAYOUT_ASSERT(offsetof(RrFont, line_break) == 0x38, "RrFont.line_break");
+RR_LAYOUT_ASSERT(offsetof(RrFont, alternate) == 0x68, "RrFont.alternate");
 
 /* Native elUIScreen prefix matching rr::recovered::ui::UiScreen + repeat state. */
 typedef struct RrUiScreen {
@@ -144,7 +193,9 @@ RR_LAYOUT_ASSERT(offsetof(RrUiMenu, screen) == 0xb8, "RrUiMenu.screen");
 
 /* Graphics backend state matching rr::recovered::render::ApplicationFrameState & PresentParameters56. */
 typedef struct RrGraphicsBackend {
-    uint8_t _pad_000[0x1ec];
+    uint8_t _pad_000[0x78];
+    void *d3d_device; /* +0x78 (ApplicationFrameState.device_78) */
+    uint8_t _pad_07c[0x170];
     uint32_t presentation_interval; /* +0x1ec */
     uint8_t _pad_1f0[0x60];
     uint32_t multisample_count;     /* +0x250 */
@@ -163,6 +214,7 @@ typedef struct RrGraphicsBackend {
     float last_frame_ms;            /* +0xb90 */
 } RrGraphicsBackend;
 
+RR_LAYOUT_ASSERT(offsetof(RrGraphicsBackend, d3d_device) == 0x78, "RrGraphicsBackend.d3d_device");
 RR_LAYOUT_ASSERT(offsetof(RrGraphicsBackend, presentation_interval) == 0x1ec, "RrGraphicsBackend.presentation_interval");
 RR_LAYOUT_ASSERT(offsetof(RrGraphicsBackend, multisample_count) == 0x250, "RrGraphicsBackend.multisample_count");
 RR_LAYOUT_ASSERT(offsetof(RrGraphicsBackend, active_buffer_index) == 0x488, "RrGraphicsBackend.active_buffer_index");

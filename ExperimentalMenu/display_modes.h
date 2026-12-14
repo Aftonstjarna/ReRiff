@@ -343,7 +343,7 @@ static BOOL render_limit(UINT *width, UINT *height) {
     void **backend = (void **)(base + 0x7fcc44);
     if (!readable(backend, 4) || !readable(*backend, 0x80))
         return FALSE;
-    IDirect3DDevice9 *device = *(IDirect3DDevice9 **)((BYTE *)*backend + 0x78);
+    IDirect3DDevice9 *device = (IDirect3DDevice9 *)((const RrGraphicsBackend *)*backend)->d3d_device;
     D3DCAPS9 caps;
     if (!readable(device, 4) || FAILED(IDirect3DDevice9_GetDeviceCaps(device, &caps)))
         return FALSE;
@@ -488,19 +488,20 @@ static void __thiscall display_confirm_tick(void *menu) {
     BOOL expired = elapsed >= 10000;
     if (confirm_trace_second != elapsed / 1000) {
         confirm_trace_second = elapsed / 1000;
-        void *screen = ((void **)menu)[46], *keep = ((void **)menu)[62],
-             *reject = ((void **)menu)[63];
-        void *group = readable(screen, 16) ? ((void **)screen)[3] : NULL;
+        const RrUiMenu *m = (const RrUiMenu *)menu;
+        RrUiScreen *screen = m->screen;
+        void *keep = ((void **)menu)[62], *reject = ((void **)menu)[63];
+        void *group = readable(screen, 16) ? screen->root_item : NULL;
         char trace[320];
         snprintf(trace, sizeof(trace),
                  "Display confirmation state: ms=%lu phase=%d focus=%d ignore=%u lower=%p "
                  "screenMask=%lu groupMask=%lu keepMask=%lu rejectMask=%lu.",
-                 (unsigned long)elapsed, ((int *)menu)[7], ((int *)menu)[11], *((BYTE *)menu + 208),
+                 (unsigned long)elapsed, ((int *)menu)[7], m->focus_id, *((BYTE *)menu + 208),
                  ((void **)menu)[47],
-                 (unsigned long)(readable(screen, 44) ? *(DWORD *)((BYTE *)screen + 40) : 0),
-                 (unsigned long)(readable(group, 80) ? *(DWORD *)((BYTE *)group + 76) : 0),
-                 (unsigned long)(readable(keep, 80) ? *(DWORD *)((BYTE *)keep + 76) : 0),
-                 (unsigned long)(readable(reject, 80) ? *(DWORD *)((BYTE *)reject + 76) : 0));
+                 (unsigned long)(readable(screen, 44) ? screen->input_mask : 0),
+                 (unsigned long)(readable(group, 80) ? ((const RrUiItem *)group)->input_mask : 0),
+                 (unsigned long)(readable(keep, 80) ? ((const RrUiItem *)keep)->input_mask : 0),
+                 (unsigned long)(readable(reject, 80) ? ((const RrUiItem *)reject)->input_mask : 0));
         log_line(trace);
     }
     float dt = graphics_dt ? *graphics_dt : 0;

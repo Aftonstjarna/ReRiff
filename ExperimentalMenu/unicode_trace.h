@@ -112,7 +112,7 @@ __attribute__((used, noinline)) static void __cdecl unicode_layout_context(void 
         BOOL interesting;
         unicode_copy(frame[2], -1, copy, &interesting);
         if (interesting) {
-            void *fallback = readable(font, 0x70) ? *(void **)((BYTE *)font + 0x68) : NULL;
+            void *fallback = readable(font, 0x70) ? (void *)((const RrFont *)font)->alternate : NULL;
             char line[256];
             snprintf(line, sizeof(line),
                      "stage=font-context font=%p caller_rva=0x%08lx primary=%p alternate=%p "
