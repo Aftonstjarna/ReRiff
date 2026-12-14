@@ -58,6 +58,13 @@ class ModCacheSmoke {
             File.AppendAllText(rebuilt+".zip","bad");Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem!=rebuilt,"corrupt zip size/mtime rebuilds");
             string fixedStem=ModArchiveCache.Prepare(fastRoot,1)[0].Stem;int hits2=ModArchiveCache.FastPathReuses;
             Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem==fixedStem&&ModArchiveCache.FastPathReuses>hits2,"repaired cache reused via stat fast path");
+            // A cache written before the .stat sidecar existed still reuses via
+            // the receipt digest, and that reuse materializes the sidecar so the
+            // following launch takes the fast path without re-hashing the zip.
+            File.Delete(fixedStem+".stat");int hits3=ModArchiveCache.FastPathReuses;
+            Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem==fixedStem&&ModArchiveCache.FastPathReuses==hits3,"digest fallback reuses pre-stat cache");
+            Check(File.Exists(fixedStem+".stat"),"stat sidecar materialized on digest fallback");
+            Check(ModArchiveCache.Prepare(fastRoot,1)[0].Stem==fixedStem&&ModArchiveCache.FastPathReuses>hits3,"next prepare hits stat fast path");
         }finally{Directory.Delete(fastRoot,true);}
         Console.WriteLine("PASS cache reuse, root merge, invalidation, mixed archives, slot budget, disabled mods, invalid paths, corruption, stat fast path");
     }

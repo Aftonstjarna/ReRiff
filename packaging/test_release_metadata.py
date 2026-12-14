@@ -38,9 +38,13 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_current_release_summary_is_ascii_and_bounded(self):
         version=(ROOT/'VERSION').read_text().strip()
         notes=release_notes((ROOT/'RELEASE-NOTES.md').read_text(encoding='utf-8'),version)
-        summary=notes.split('## In-game summary',1)[1].split('## ',1)[0]
+        self.assertIn('## In-game summary',notes)
+        after_summary=notes.split('## In-game summary',1)[1]
+        self.assertIn('## Full release notes',after_summary)
+        summary=after_summary.split('## ',1)[0]
         bullets=[line[2:].strip() for line in summary.splitlines() if line.startswith('- ')]
-        self.assertTrue(bullets)
+        self.assertGreaterEqual(len(bullets),1)
+        self.assertLessEqual(len(bullets),3)
         for text in bullets:
             self.assertLessEqual(len(text),72,text)
     def parse(self, metadata, platform, valid=True):

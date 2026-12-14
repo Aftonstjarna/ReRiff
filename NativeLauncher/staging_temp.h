@@ -68,14 +68,15 @@ static inline BOOL rr_crypto_random(unsigned char *bytes, size_t count) {
 static inline BOOL rr_random_hex(WCHAR *out, size_t hex_chars) {
     static const WCHAR hex[] = L"0123456789abcdef";
     unsigned char bytes[16];
-    if (!rr_crypto_random(bytes, sizeof(bytes))) return FALSE;
-    size_t pairs = hex_chars < sizeof(bytes) ? hex_chars : sizeof(bytes);
-    size_t i;
-    for (i = 0; i < pairs; i++) {
-        out[i * 2] = hex[bytes[i] >> 4];
-        out[i * 2 + 1] = hex[bytes[i] & 15];
+    if (!out) return FALSE;
+    size_t count = hex_chars < sizeof(bytes) * 2 ? hex_chars : sizeof(bytes) * 2;
+    size_t needed_bytes = (count + 1) / 2;
+    if (needed_bytes > 0 && !rr_crypto_random(bytes, needed_bytes)) return FALSE;
+    for (size_t i = 0; i < count; i++) {
+        unsigned char byte = bytes[i / 2];
+        out[i] = hex[(i & 1) ? (byte & 15) : (byte >> 4)];
     }
-    out[i * 2] = 0;
+    out[count] = 0;
     return TRUE;
 }
 

@@ -177,6 +177,70 @@ namespace ReRiff {
             try{using(var f=new FileStream(stem+".stat",FileMode.CreateNew,FileAccess.Write))using(var w=new StreamWriter(f))w.Write(StatVersion+"\n"+OutputStat(stem+".dat")+"\n"+OutputStat(stem+".zip")+"\n");}
             catch(IOException){}catch(UnauthorizedAccessException){}
         }
+        // Composition receipts let an unchanged mod set skip the expensive
+        // decompress+compose+hash pass that recomputes the cache fingerprint
+        // every launch. The receipt is keyed by a stat-only signature (length +
+        // mtime), the same trust model as the .stat fast path; registry and
+        // origin text are covered by their own stat entries. It is a performance
+        // cache, not an integrity authority, and any mismatch recomposes.
+        const string ComposeVersion="compose-v1";
+        internal static int ComposeReuses;
+        internal static Action<int,string> Progress;
+        static void Report(int percent,string phase){if(Progress!=null)Progress(percent,phase);}
+        static void StatInto(StringBuilder key,string path){key.Append(path).Append('=').Append(OutputStat(path)??"-").Append('\n');}
+        static void WalkStat(string root,string relative,List<string> files){
+            string directory=Path.Combine(root,relative);Regular(directory);
+            string[] paths=Directory.GetFileSystemEntries(directory);Array.Sort(paths,StringComparer.Ordinal);
+            foreach(string path in paths){Regular(path);string actual=(relative.Length==0?"":relative+"/")+Path.GetFileName(path);
+                if(Directory.Exists(path)){WalkStat(root,actual,files);continue;}
+                files.Add(actual);
+            }
+        }
+        static string ComposeSignature(string root,string[] folders){
+            var key=new StringBuilder();key.Append(ComposeVersion).Append('\n');
+            string game=Path.GetDirectoryName(root);
+            StatInto(key,Path.Combine(game,"vfs.dat"));StatInto(key,Path.Combine(game,"vfs.zip"));
+            StatInto(key,Path.Combine(root,"car-slots.ini"));
+            foreach(string folder in folders){
+                string name=Path.GetFileName(folder);
+                if(name.StartsWith(".",StringComparison.Ordinal)||(File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)continue;
+                key.Append(folder).Append('\n');
+                StatInto(key,Path.Combine(folder,"origin.txt"));
+                StatInto(key,Path.Combine(folder,LiveryMetadata));
+                string assets=Path.Combine(folder,"assets"),stem=Path.Combine(folder,"vfs");
+                if(Directory.Exists(assets)){
+                    var files=new List<string>();WalkStat(assets,"",files);
+                    foreach(string file in files)StatInto(key,Path.Combine(assets,file));
+                }
+                StatInto(key,stem+".dat");StatInto(key,stem+".zip");
+            }
+            return key.ToString();
+        }
+        static string ComposeReceipt(string root,string name){return Path.Combine(root,name+".compose");}
+        static bool TryReadCompose(string root,string name,string signature,out string fingerprint){
+            fingerprint=null;string path=ComposeReceipt(root,name);
+            if(!File.Exists(path))return false;
+            try{
+                string text=File.ReadAllText(path);int first=text.IndexOf('\n');if(first<0)return false;
+                if(text.Substring(0,first)!=ComposeVersion)return false;
+                int second=text.IndexOf('\n',first+1);if(second<0)return false;
+                string sigHash=text.Substring(first+1,second-first-1);fingerprint=text.Substring(second+1);
+                using(var hash=SHA256.Create())return sigHash==Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(signature)));
+            }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }
+        static void WriteCompose(string root,string name,string signature,string fingerprint){
+            try{
+                using(var hash=SHA256.Create()){
+                    string sigHash=Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(signature)));
+                    File.WriteAllText(ComposeReceipt(root,name),ComposeVersion+"\n"+sigHash+"\n"+fingerprint);
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        static bool TryReuseCompose(string root,string prefix,string fingerprint,out List<Entry> entries){
+            entries=null;string stem=Path.Combine(root,prefix+Key(Version+"\n"+fingerprint));
+            if(!File.Exists(stem+".dat")||!File.Exists(stem+".zip"))return false;
+            if(!TryFastReuse(stem))return false;entries=ReadPair(stem);return true;
+        }
         static string Cache(string folder,string prefix,string fingerprint,List<Entry> entries) {
             string stem=Path.Combine(folder,prefix+Key(Version+"\n"+fingerprint));
             string receipt=stem+".receipt";
@@ -185,7 +249,7 @@ namespace ReRiff {
             foreach(string candidate in candidates){
                 string existing=candidate.Substring(0,candidate.Length-8);
                 if(!File.Exists(candidate)||!File.Exists(existing+".dat")||!File.Exists(existing+".zip"))continue;
-                Regular(candidate);if(new FileInfo(candidate).Length>256)continue;if(TryFastReuse(existing))return existing;if(File.ReadAllText(candidate)==Version+"\n"+Digest(existing+".dat")+"\n"+Digest(existing+".zip"))return existing;
+                Regular(candidate);if(new FileInfo(candidate).Length>256)continue;if(TryFastReuse(existing))return existing;if(File.ReadAllText(candidate)==Version+"\n"+Digest(existing+".dat")+"\n"+Digest(existing+".zip")){WriteStat(existing);return existing;}
             }
             // Never overwrite unknown files, an in-use cache, or an incomplete pair.
             if(File.Exists(receipt)||File.Exists(stem+".dat")||File.Exists(stem+".zip"))stem+="-"+Guid.NewGuid().ToString("N");
@@ -208,8 +272,11 @@ namespace ReRiff {
         static List<Plan> PrepareCore(string root,uint used) {
             root=Full(root);Regular(root);var slots=new List<int>();for(int id=1;id<32;id++)if((used&(1u<<id))==0)slots.Add(id);
             var stems=new List<string>();string[] folders=Directory.GetDirectories(root);Array.Sort(folders,StringComparer.Ordinal);
+            Report(5,"scanning");
             var carPlan=PlanCars(root,folders);
+            Report(45,"cars");
             var liveryPlan=PlanLiveries(root,folders,carPlan);
+            Report(70,"liveries");
             foreach(string folder in folders){if((carPlan!=null&&carPlan.Folders.Contains(folder))||(liveryPlan!=null&&liveryPlan.Folders.Contains(folder)))continue;if(Path.GetFileName(folder).StartsWith(".",StringComparison.Ordinal)||(File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)continue;
                 string assets=Path.Combine(folder,"assets"),legacy=Path.Combine(folder,"vfs");
                 bool loose=Directory.Exists(assets),pair=File.Exists(legacy+".dat")&&File.Exists(legacy+".zip");
@@ -217,6 +284,7 @@ namespace ReRiff {
                 if(loose){var entries=new List<Entry>();var key=new StringBuilder();Walk(assets,"",entries,key);var seen=new HashSet<string>(StringComparer.Ordinal);foreach(var entry in entries)if(!seen.Add(entry.Name))throw new IOException("Duplicate mod resource name: "+entry.Name);stems.Add(Cache(folder,".reriff-cache-",key.ToString(),entries));}
                 else if(pair){Regular(legacy+".dat");Regular(legacy+".zip");if(Directory.GetFiles(folder,"vfs*.dat").Length!=1)throw new IOException("Multiple VFS indexes in mod: "+folder);stems.Add(legacy);}
             }
+            Report(88,"hashing");
             if(carPlan!=null&&carPlan.Entries.Count>0)stems.Add(Cache(root,".reriff-cars-",carPlan.Fingerprint,carPlan.Entries));
             if(liveryPlan!=null&&liveryPlan.Entries.Count>0)stems.Add(Cache(root,".reriff-liveries-",liveryPlan.Fingerprint,liveryPlan.Entries));
             if(stems.Count>slots.Count){
@@ -226,6 +294,7 @@ namespace ReRiff {
                 // Deliberately directly under mods/, never inside an individual mod.
                 string combined=Cache(root,".reriff-merged-",key.ToString(),new List<Entry>(merged.Values));stems.RemoveRange(first,stems.Count-first);stems.Add(combined);
             }
+            Report(100,"done");
             var plans=new List<Plan>();for(int i=0;i<stems.Count;i++){if(stems[i].Length>=250)throw new IOException("Native archive path exceeds MAX_PATH");plans.Add(new Plan{Stem=stems[i],Id=slots[i]});}
             if(carPlan!=null)CommitCars(root,carPlan);return plans;
         }

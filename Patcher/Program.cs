@@ -10,6 +10,8 @@ if (args.Length > 0 && args[0] == "--core-artwork") { Environment.Exit(CoreArtwo
 
 if (args.Length > 0 && args[0] == "--language-component") { Environment.Exit(LanguageComponent.Run(args.Skip(1).ToArray())); return; }
 
+if (args.Length > 0 && args[0] == "--mod-compose") { Environment.Exit(ModCompose.Run(args.Skip(1).ToArray())); return; }
+
 #if NET8_0_OR_GREATER
 if (args.Length > 0 && args[0] == "--client-host") {
     if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Linux client helper required.");

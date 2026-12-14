@@ -1,6 +1,6 @@
 using System;using System.IO;using System.Reflection;using System.Reflection.Emit;using System.Runtime.InteropServices;using System.Text;using System.Text.RegularExpressions;
 class FriendUtf8Smoke {
-    static byte[] Bytes(string source,string name){string s=source.Substring(source.IndexOf(name+"[]={")+name.Length+4);s=s.Substring(0,s.IndexOf("};"));var m=Regex.Matches(s,"0x([0-9a-f]{2})");var b=new byte[m.Count];for(int i=0;i<b.Length;i++)b[i]=Convert.ToByte(m[i].Groups[1].Value,16);return b;}
+    static byte[] Bytes(string source,string name){var body=Regex.Match(source,@"\b"+Regex.Escape(name)+@"\[\]\s*=\s*\{([^}]+)\}");Check(body.Success,"missing "+name);var m=Regex.Matches(body.Groups[1].Value,"0x([0-9a-f]{2})");var b=new byte[m.Count];for(int i=0;i<b.Length;i++)b[i]=Convert.ToByte(m[i].Groups[1].Value,16);return b;}
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
     static int Main(){
         string source;using(var r=new StreamReader(typeof(FriendUtf8Smoke).Assembly.GetManifestResourceStream("FriendOriginal")))source=r.ReadToEnd();

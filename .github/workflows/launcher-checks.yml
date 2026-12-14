@@ -21,6 +21,8 @@ on:
       - 'scripts/apply-client-update.py'
       - 'scripts/test_native_client.py'
       - 'scripts/test_steam_bridge.py'
+      - 'scripts/check_repo_rules.py'
+      - 'scripts/test_repo_rules.py'
       - 'VERSION'
       - 'packaging/fetch_release_tools.py'
       - '.github/workflows/launcher-checks.yml'
@@ -44,6 +46,8 @@ on:
       - 'scripts/apply-client-update.py'
       - 'scripts/test_native_client.py'
       - 'scripts/test_steam_bridge.py'
+      - 'scripts/check_repo_rules.py'
+      - 'scripts/test_repo_rules.py'
       - 'VERSION'
       - 'packaging/fetch_release_tools.py'
       - '.github/workflows/launcher-checks.yml'
@@ -89,6 +93,8 @@ jobs:
           python-version: '3.13'
       - name: Verify explicit release metadata and update preflight
         run: |
+          python scripts/check_repo_rules.py
+          python scripts/test_repo_rules.py
           python -m unittest discover -s packaging -p test_release_metadata.py -v
           python scripts/test_client_update.py
       - name: Fetch checksum-pinned compiler
@@ -121,7 +127,7 @@ jobs:
         run: |
           export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global"
           export ZIG_LOCAL_CACHE_DIR="$RUNNER_TEMP/zig-local"
-          for source in NativeLauncher/test_release_channel.c NativeLauncher/test_channel.c NativeLauncher/test_languages.c NativeLauncher/test_logging.c NativeLauncher/test_menu_persistence.c NativeLauncher/test_update_progress.c NativeLauncher/test_performance_cache.c NativeLauncher/test_log_timestamps.c NativeLauncher/test_song_cache.c NativeLauncher/test_auto_preferences.c NativeLauncher/test_steam_arguments.c NativeLauncher/test_update_dialog.c NativeLauncher/test_update_details.c NativeLauncher/test_update_download_errors.c NativeLauncher/test_python_runtime.c; do
+          for source in NativeLauncher/test_release_channel.c NativeLauncher/test_channel.c NativeLauncher/test_languages.c NativeLauncher/test_logging.c NativeLauncher/test_menu_persistence.c NativeLauncher/test_mods.c NativeLauncher/test_update_progress.c NativeLauncher/test_performance_cache.c NativeLauncher/test_log_timestamps.c NativeLauncher/test_song_cache.c NativeLauncher/test_auto_preferences.c NativeLauncher/test_steam_arguments.c NativeLauncher/test_update_dialog.c NativeLauncher/test_update_details.c NativeLauncher/test_update_download_errors.c NativeLauncher/test_python_runtime.c; do
             name=$(basename "$source" .c)
             "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig" cc \
               -target x86-windows-gnu -O2 -Wall -Wextra -Werror \

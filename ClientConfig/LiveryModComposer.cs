@@ -30,7 +30,7 @@ namespace ReRiff {
         static bool CarId(string value){
             if(value==null||value.Length!=3)return false;foreach(char c in value)if(!(c>='a'&&c<='z')&&!(c>='0'&&c<='9'))return false;return true;
         }
-        static LiveryPackage ReadLivery(string folder){
+        static LiveryPackage ReadLiveryMeta(string folder){
             if(File.Exists(Path.Combine(folder,"origin.txt")))throw new IOException("Mod has both car origin and livery metadata: "+folder);
             string metadata=Path.Combine(folder,LiveryMetadata);Regular(metadata);
             if(new FileInfo(metadata).Length>65536)throw new IOException("Livery metadata too large: "+folder);
@@ -53,7 +53,10 @@ namespace ReRiff {
                     resources[path]=sha;
                 }
             }
-            string assets=Path.Combine(folder,"assets");
+            return new LiveryPackage{Folder=folder,Car=car,Pack=pack,Assets=null,Resources=resources};
+        }
+        static void LoadLiveryAssets(LiveryPackage package){
+            string folder=package.Folder;string assets=Path.Combine(folder,"assets");
             if(!Directory.Exists(assets))throw new IOException("Livery mod has no loose assets: "+folder);
             var walked=new List<Entry>();Walk(assets,"",walked,new StringBuilder());
             var map=new Dictionary<string,byte[]>(StringComparer.Ordinal);long total=0;
@@ -63,11 +66,11 @@ namespace ReRiff {
                 map.Add(entry.Name,CarBytes(entry));
             }
             foreach(var asset in map){
-                string sha;if(!resources.TryGetValue(asset.Key,out sha))throw new IOException("Unverified livery resource: "+asset.Key+" in "+folder);
+                string sha;if(!package.Resources.TryGetValue(asset.Key,out sha))throw new IOException("Unverified livery resource: "+asset.Key+" in "+folder);
                 if(DigestBytes(asset.Value)!=sha)throw new IOException("Livery resource changed: "+asset.Key+" in "+folder);
             }
-            foreach(var resource in resources)if(!map.ContainsKey(resource.Key))throw new IOException("Livery resource missing: "+resource.Key+" in "+folder);
-            return new LiveryPackage{Folder=folder,Car=car,Pack=pack,Assets=map,Resources=resources};
+            foreach(var resource in package.Resources)if(!map.ContainsKey(resource.Key))throw new IOException("Livery resource missing: "+resource.Key+" in "+folder);
+            package.Assets=map;
         }
         static Dictionary<string,Entry> LiveryBase(string root,string[] folders,CarsPlan cars){
             string game=Path.GetDirectoryName(root);
@@ -273,7 +276,7 @@ namespace ReRiff {
             var packages=new List<LiveryPackage>();
             foreach(string folder in folders){
                 if(Path.GetFileName(folder).StartsWith(".",StringComparison.Ordinal)||(File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)continue;
-                if(!LiveryFolder(folder))continue;packages.Add(ReadLivery(folder));
+                if(!LiveryFolder(folder))continue;packages.Add(ReadLiveryMeta(folder));
             }
             if(packages.Count==0)return null;
             var targets=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -282,10 +285,15 @@ namespace ReRiff {
                 if(targets.TryGetValue(target,out other))throw new IOException("Two livery mods target "+package.Car+" paint "+(package.Pack+1)+": "+other+" and "+package.Folder);
                 targets.Add(target,package.Folder);
             }
+            var plan=new LiveryPlan();
+            // Unchanged inputs reuse the composed fingerprint and cached archive.
+            string signature=ComposeSignature(root,folders);string cachedFingerprint;
+            if(TryReadCompose(root,"liveries",signature,out cachedFingerprint)&&TryReuseCompose(root,".reriff-liveries-",cachedFingerprint,out plan.Entries)){ComposeReuses++;plan.Fingerprint=cachedFingerprint;foreach(var package in packages)plan.Folders.Add(package.Folder);return plan;}
             string game=Path.GetDirectoryName(root);
+            foreach(var package in packages)LoadLiveryAssets(package);
             var effective=LiveryBase(root,folders,cars);
             var stock=ReadPair(Path.Combine(game,"vfs"),true).ToDictionary(e=>e.Name,StringComparer.Ordinal);
-            var reader=new LiveryReader(effective,stock);var plan=new LiveryPlan();var entries=new Dictionary<string,Entry>(StringComparer.Ordinal);
+            var reader=new LiveryReader(effective,stock);var entries=new Dictionary<string,Entry>(StringComparer.Ordinal);
             var key=new StringBuilder("livery-merge-v1\n");key.Append("cars:").Append(cars==null?"":cars.Fingerprint).Append('\n');
             foreach(var package in packages){
                 plan.Folders.Add(package.Folder);key.Append(package.Folder).Append('\n');
@@ -296,7 +304,9 @@ namespace ReRiff {
             MergeLiveryStrings(packages,reader,entries,key);
             MergeLiveryResources(packages,entries);
             if(entries.Count==0)throw new IOException("Livery mods produced no resources");
-            plan.Entries=entries.Values.ToList();plan.Fingerprint=key.ToString();return plan;
+            plan.Entries=entries.Values.ToList();plan.Fingerprint=key.ToString();
+            WriteCompose(root,"liveries",signature,plan.Fingerprint);
+            return plan;
         }
     }
 }

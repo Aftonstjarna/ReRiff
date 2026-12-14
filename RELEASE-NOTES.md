@@ -1,3 +1,38 @@
+# ReRiff 1.5.0-beta.12 — Framerate limiter, graphics menu & server hardening
+
+## In-game summary
+
+- New Framerate selector caps FPS or unlocks pacing with smooth menus.
+- Graphics arrow selectors keep keyboard and D-Pad focus on left/right.
+- Harder server auth, safer regex checks, and legacy save fallback.
+
+## Full release notes
+
+- Replace the binary VSync toggle with a **Framerate** limiter selector (`Refresh rate`, `60 FPS`, `120 FPS`, `144 FPS`, `240 FPS`, `Unlocked`, plus custom INI caps) in both the in-game Graphics menu and the launcher, keeping 3D animations running in real time and menu navigation smooth at any framerate.
+- Fix keyboard and D-Pad Left/Right focus loss across Graphics arrow selectors (`FRAMERATE`, `FULLSCREEN`, `RECENT TRACKS`, `RESOLUTION`).
+- Hide close-range intersecting foreign road chunks cleanly during races without popping nearby roadside scenery.
+- Harden the server and launcher: require explicit opt-in (`RERIFF_ADMIN_LOCAL_BYPASS=1`) for loopback admin access, reject spoofed proxy headers, guard against abusive regex queries, redact sensitive query strings from logs, tighten user-object and admin delete checks, and fall back cleanly when connecting to older servers without isolated checkpoints.
+- Fix the Windows installer mod-composition build.
+
+# ReRiff 1.5.0-beta.11 — Launcher mod composition and startup speed
+
+## In-game summary
+
+- Mods now compose once from the launcher; game starts skip the rework.
+- The launcher Mods tab enables, disables and deletes mods.
+- Faster song sync, and custom car names persist across restarts.
+
+## Full release notes
+
+- Add a **Mods** tab to the launcher. It lists the mod folders with an enable checkbox for each, supports multi-select (Ctrl+A, Ctrl+click, Shift+click) and a **Delete** action with confirmation, and moves folders to and from `mods/.disabled/` only when **Apply** is pressed.
+- Compose the mod set once per Apply, outside the game. A new standalone `--mod-compose` host action (dispatched from `Patcher/ModCompose.cs` and the Linux client host) runs the managed decompress+compose+hash pass, reports phase progress to the launcher, and lets the game reuse the written caches instead of recomposing on every start.
+- Skip the expensive pass on unchanged mods. `PlanCars`/`PlanLiveries` keep a stat-keyed composition receipt and reuse the composed fingerprint and cached archive, and the `.stat` sidecar is now materialized on receipt-digest reuse so a warm launch stops re-hashing the existing mod archives.
+- Parallelize the launcher's song hashing across worker threads with a per-worker `HCRYPTPROV`, keeping the JSON order and the pre-launch identity handshake.
+- Persist the composed car and paint name aliases next to the car cache and re-register them on a cache hit, so custom names such as PATTY survive cache reuse. Caches written before the sidecar existed recompose once to regenerate it.
+- Tidy the launcher Mods page: the list, Apply/Delete and "Restart required" no longer overlap the status/progress footer, and the progress bar shows the host's compose progress.
+- Refresh the README and wiki launcher screenshots.
+- Validation: client and launcher `-Wall -Wextra -Werror` builds; `test_mods`, `test_song_cache`, `test_song_sync`, `test_performance_cache` under Proton wine; `CarSlotsSmoke`, `LiveryMergeSmoke`; the net45 `InstallerPatcher` and `ModArchiveCacheSmoke` builds; and the real-fixture compose harness (alias sidecar `C pat PATTY`).
+
 # ReRiff 1.5.0-beta.10 — Occluder bounds, update window and performance pass
 
 ## In-game summary
@@ -525,9 +560,8 @@
 ### Build dependency security
 
 - Update build-only Pillow to 13.0.0 and fontTools to 4.60.2, including the
-  experimental image-build workflows. These address the dependency advisories
-  recorded in https://github.com/Aftonstjarna/ReRiff/wiki/Developer-Security-triage-2026-11-16; they are not client runtime
-  Python dependencies.
+  experimental image-build workflows. These address build-dependency advisories
+  in Pillow and fontTools; they are not client runtime Python dependencies.
 
 ### Validation and known limitations
 

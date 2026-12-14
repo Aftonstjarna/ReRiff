@@ -48,8 +48,8 @@ actual = int(re.search(r'#define PRESTIGE_CREDITS_SELECTION (\d+)', source)[1])
 assert actual == matches[0], (actual, matches)
 code_rva = 0x2f0794 + (struct.unpack('<H', read(0x2f0794, 2))[0] >> 12) * 4
 for label, expected, rva in [('credits_switch', settings[at:end], code_rva + at), ('credits_transition', bytes([0x02, 0x1f, state]), code_rva + targets[actual])]:
-    values = re.search(r'\b' + label + r'\[\]=\{([^}]+)\}', source)[1]
-    assert bytes(int(v.strip(), 0) for v in values.split(',')) == expected
-    address = int(re.search(r'memcmp\(base\+(0x[0-9a-f]+),' + label, source)[1], 16)
+    values = re.search(r'\b' + label + r'\[\]\s*=\s*\{([^}]+)\}', source)[1]
+    assert bytes(int(v.strip(), 0) for v in values.split(',') if v.strip()) == expected
+    address = int(re.search(r'memcmp\(base\s*\+\s*(0x[0-9a-f]+),\s*' + label, source)[1], 16)
     assert address == rva and read(address, len(expected)) == expected
 print(f'PASS: original Credits constructor state {state}, original switch action {actual}, and exact runtime byte guards agree')

@@ -9,9 +9,12 @@ namespace ReRiff {
   internal static void Configure(){ProgressionCheckpoints.PrepareCarSave=file=>Seal(file,ProgressionNative.Bound.SaveAddress);ProgressionCheckpoints.ObserveCarLoad=Read;ProgressionCheckpoints.AfterCarLoad=file=>Apply(ProgressionNative.Bound.SaveAddress);}
   static CarSaveEnvelope.Document loaded;
   static string path;
-  static bool applied,busy,pending;
+  static bool applied,busy,pending,disabled;
   static Dictionary<string,CarSlotMigration.Value> retired=new Dictionary<string,CarSlotMigration.Value>(StringComparer.Ordinal);
-  internal static bool Enabled {get{return Current!=null;}}
+  // A pre-ReRiff server has no isolated checkpoint, so there is no envelope to
+  // carry portable identities. Stay inert and let the original car/origin
+  // fallback run instead of aborting the session.
+  internal static bool Enabled {get{return !disabled&&Current!=null;}}
   internal static void Read(string file){path=file;loaded=File.Exists(file)?CarSaveEnvelope.Read(File.ReadAllBytes(file)):null;applied=false;pending=false;retired=new Dictionary<string,CarSlotMigration.Value>(StringComparer.Ordinal);}
   static CarSlotMigration.Save Capture(IntPtr save,out IntPtr settings,out IntPtr progression){
    byte[] root=ProgressionNative.Read(save,52);if(root[12]!=1||root[13]!=0||root[14]!=0)throw new IOException("Native save is not ready for car migration");
@@ -40,7 +43,11 @@ namespace ReRiff {
   }
   internal static void Apply(IntPtr save){
    if(!Enabled||applied||busy||save==IntPtr.Zero)return;
-   if(path==null)throw new IOException("Automatic car slots require ReRiff isolated save checkpoints");
+   if(path==null){
+    disabled=true;
+    NativeReelBridge.Log("Car slots: no isolated save checkpoint (legacy session); portable identity migration inactive.");
+    return;
+   }
    busy=true;try{
     IntPtr settings,progression;var input=Capture(save,out settings,out progression);var old=loaded!=null&&loaded.Layout!=null?loaded.Layout:Empty;
     bool migrated=false;

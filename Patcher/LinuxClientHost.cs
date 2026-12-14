@@ -97,6 +97,7 @@ internal static class LinuxClientHost {
         try {
             if(args.Length>0 && args[0]=="uninstall") return Uninstall.Run(args.Skip(1).ToArray());
             if(args.Length>0 && args[0]=="language-component") return LanguageComponent.Run(args.Skip(1).ToArray());
+            if(args.Length>0 && args[0]=="mod-compose") return ModCompose.Run(args.Skip(1).ToArray());
             if(args.Length==0)throw new ArgumentException("Use install, update, server-control, stop-servers, print-game-dir or print-music-dir.");
             string command=args[0];int offset=command=="server-control"?2:1;var options=new Options(args.Skip(offset).ToArray());
             if(diagnostic){string context=options.Get("--game-dir",options.Get("--root"));if(context!="")Console.WriteLine(ReRiff.Logging.Header(context));}

@@ -1,5 +1,5 @@
 /* Hash-pinned original gaMenu derivatives: slot 9 is setupMenuScale. */
-static const DWORD ui_menu_tables[]={
+static const DWORD ui_menu_tables[] = {
     0x7a2af4, /* gaIncreaseMultiplierConfirmation */
     0x7a2ba0, /* gaIncreaseMultiplierScreen */
     0x7a2c90, /* gaPauseMenu */

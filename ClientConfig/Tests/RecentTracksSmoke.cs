@@ -33,8 +33,8 @@ class RecentTracksSmoke {
             body=new byte[199];Array.Copy(exe,Offset(exe,0x363884),body,0,199);
         }else{
             string source;using(var reader=new StreamReader(typeof(RecentTracksSmoke).Assembly.GetManifestResourceStream("RecentTracksOriginal")))source=reader.ReadToEnd();
-            source=source.Substring(source.IndexOf("[]={")+4);source=source.Substring(0,source.IndexOf("};"));
-            var matches=System.Text.RegularExpressions.Regex.Matches(source,"0x([0-9a-f]{2})");body=new byte[matches.Count];for(int i=0;i<body.Length;i++)body[i]=Convert.ToByte(matches[i].Groups[1].Value,16);
+            var block=System.Text.RegularExpressions.Regex.Match(source,@"\[\]\s*=\s*\{([^}]+)\}");if(!block.Success)throw new Exception("missing original array");
+            var matches=System.Text.RegularExpressions.Regex.Matches(block.Groups[1].Value,"0x([0-9a-f]{2})");body=new byte[matches.Count];for(int i=0;i<body.Length;i++)body[i]=Convert.ToByte(matches[i].Groups[1].Value,16);
         }
         using(var sha=SHA256.Create())if(BitConverter.ToString(sha.ComputeHash(body)).Replace("-","").ToLowerInvariant()!="dbd6cfbaaf2e6bd637f2ed5066d2196ebe979856356ab4274ebefb293aa6989f")throw new Exception("original body hash");
         foreach(int limit in new[]{0,20,50,100})foreach(bool bundled in new[]{false,true})foreach(int count in new[]{0,1,20,21,113,1000}){

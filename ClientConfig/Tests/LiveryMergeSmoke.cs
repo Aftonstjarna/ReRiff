@@ -87,6 +87,8 @@ class LiveryMergeSmoke {
         Check(strings[0]=="Baby"&&strings[1]=="Kazuho","string delta applied over the effective base");
         Check(Read(stem,"scripts/config/paint_pc.luac").Length>0&&Read(stem,"scripts/config/paint_pc.luac64").Length>0,"matching Lua chunks emitted");
         DateTime stamp=File.GetLastWriteTimeUtc(stem+".zip");Check(Stem(ModArchiveCache.Prepare(root,1))==stem&&stamp==File.GetLastWriteTimeUtc(stem+".zip"),"livery cache reused");
+        int composeHits=ModArchiveCache.ComposeReuses;Stem(ModArchiveCache.Prepare(root,1));
+        Check(ModArchiveCache.ComposeReuses>composeHits,"compose receipt skips the livery merge");
         string duplicate=Add(root,"livery-dup","alf",0,Config(0,"Duplicate",4),"alf_05",Encoding.ASCII.GetBytes("duplicate"));
         bool refused=false;try{ModArchiveCache.Prepare(root,1);}catch(IOException){refused=true;}Check(refused,"duplicate car/paint refused");Directory.Delete(duplicate,true);
         string multi=Add(root,"livery-multi","alf",0,Config(0,"Multi",4),"alf_06",Encoding.ASCII.GetBytes("multi"));

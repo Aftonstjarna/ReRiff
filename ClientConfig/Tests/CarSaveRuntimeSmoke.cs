@@ -7,6 +7,7 @@ using ReRiff;
 namespace ReRiff {
  internal static class ModArchiveCache {internal static CarSlotRegistry.State CurrentCars,PreviousCars;}
  internal static class NativeReelBridge {internal static void Log(string message){Console.WriteLine(message);}}
+ internal static class ConfigFiles {internal static System.Collections.Generic.Dictionary<string,string> Read(string folder,string section){return new System.Collections.Generic.Dictionary<string,string>();}}
  internal static class ProgressionCheckpoints {internal static Action<string> PrepareCarSave,ObserveCarLoad,AfterCarLoad;}
  internal static class CarFallback {
   internal static void Paint(IntPtr settings,int slot,int value){Marshal.WriteInt32(settings,236+slot*4,value);Marshal.WriteByte(settings,4,1);}

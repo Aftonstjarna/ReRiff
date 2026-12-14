@@ -254,6 +254,89 @@ static BOOL song_cache_identity(const WCHAR *config,WCHAR *key,size_t capacity,W
 }
 
 
+/* Per-song job for the parallel hashing pass. path/song_id/title/artist point
+ * into the cache.bin buffer (NUL-terminated UTF-8), which stays alive until the
+ * body is built, so a CAP-sized wide path is not duplicated per job. key and
+ * identity come from the single Phase-A open; hex is filled from the persistent
+ * cache on a hit, or by a worker thread on a miss. */
+typedef struct {
+    const char *path;    /* field 0 minus the "hst:" prefix */
+    const char *song_id; /* field 1 */
+    const char *title;   /* field 2 */
+    const char *artist;  /* field 3 */
+    BYTE key[32];
+    BY_HANDLE_FILE_INFORMATION identity;
+    BOOL cacheable;      /* identity + path key valid; eligible for the sidecar */
+    BOOL miss;           /* not a Phase-A cache hit; needs hashing and a read count */
+    BOOL done;           /* hex is valid (hit or hashed); FALSE means the song was skipped */
+    char hex[65];
+} SongJob;
+typedef struct {
+    SongJob *jobs;
+    volatile LONG next;
+    LONG count;
+} SongHashBatch;
+/* Each worker owns its HCRYPTPROV: CryptHashData is not safe to share across
+ * threads, and CRYPT_VERIFYCONTEXT acquisition is cheap. Phase A keeps the
+ * shared provider for path keys single-threaded; Phase C stores single-threaded. */
+static DWORD WINAPI song_hash_worker(void *arg) {
+    SongHashBatch *batch=(SongHashBatch*)arg;
+    HCRYPTPROV provider=0;
+    CryptAcquireContextW(&provider,NULL,NULL,PROV_RSA_AES,CRYPT_VERIFYCONTEXT);
+    WCHAR name[CAP];
+    for(;;){
+        LONG i=InterlockedIncrement(&batch->next)-1;
+        if(i>=batch->count)break;
+        SongJob *job=batch->jobs+i;
+        if(job->done)continue;
+        if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,job->path,-1,name,CAP))continue;
+        HANDLE file=CreateFileW(name,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
+        if(file==INVALID_HANDLE_VALUE)continue;
+        BYTE digest[32],block[65536];DWORD count=0,size=sizeof(digest);
+        LARGE_INTEGER before_size,after_size;FILETIME before_time,after_time;
+        HCRYPTHASH hash=0;BOOL ok=FALSE;
+        if(provider&&GetFileSizeEx(file,&before_size)&&GetFileTime(file,NULL,NULL,&before_time)
+           &&CryptCreateHash(provider,CALG_SHA_256,0,0,&hash)){
+            BOOL reading=TRUE;
+            for(;;){
+                if(!ReadFile(file,block,sizeof(block),&count,NULL)){reading=FALSE;break;}
+                if(!count)break;
+                if(!CryptHashData(hash,block,count,0)){reading=FALSE;break;}
+            }
+            if(reading&&GetFileSizeEx(file,&after_size)&&GetFileTime(file,NULL,NULL,&after_time)
+               &&before_size.QuadPart==after_size.QuadPart&&!CompareFileTime(&before_time,&after_time)
+               &&CryptGetHashParam(hash,HP_HASHVAL,digest,&size,0)){
+                for(int k=0;k<32;k++)snprintf(job->hex+2*k,3,"%02x",digest[k]);
+                ok=TRUE;
+            }
+        }
+        if(hash)CryptDestroyHash(hash);
+        CloseHandle(file);
+        if(ok)job->done=TRUE;
+    }
+    if(provider)CryptReleaseContext(provider,0);
+    return 0;
+}
+static void song_hash_misses(SongJob *jobs,LONG total,LONG misses){
+    if(misses<=0)return;
+    SYSTEM_INFO info;GetSystemInfo(&info);
+    DWORD workers=info.dwNumberOfProcessors;if(!workers)workers=1;
+    if(workers>16)workers=16;
+    if((LONG)workers>misses)workers=(DWORD)misses;
+    SongHashBatch batch={jobs,0,total};
+    HANDLE *threads=(HANDLE*)malloc(sizeof(HANDLE)*workers);
+    if(!threads){song_hash_worker(&batch);return;}
+    DWORD started=0;
+    for(DWORD t=0;t<workers;t++){
+        threads[t]=CreateThread(NULL,0,song_hash_worker,&batch,0,NULL);
+        if(!threads[t]){song_hash_worker(&batch);break;}
+        started++;
+    }
+    for(DWORD t=0;t<started;t++)WaitForSingleObject(threads[t],INFINITE);
+    for(DWORD t=0;t<started;t++)CloseHandle(threads[t]);
+    free(threads);
+}
+
 static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     WCHAR networking[32];
     GetPrivateProfileStringW(L"server",L"networking_enabled",L"true",networking,32,config);
@@ -278,9 +361,15 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     if(!loaded||header[0]!=1128350512||header[1]!=19||header[3]!=18||header[2]>10000){free(cache);return;}
     ULONGLONG sync_started=GetTickCount64();
     WCHAR sidecar[CAP];_snwprintf(sidecar,CAP,L"%ls\\Octane\\DAT\\ReRiff-song-hashes.bin",appdata);sidecar[CAP-1]=0;
+    SongJob *jobs=(SongJob*)calloc(header[2]?header[2]:1,sizeof(SongJob));
+    if(!jobs){free(cache);return;}
     song_hash_load(sidecar);
     SongBuffer body={0};song_append(&body,"{\"songs\":[");
     char *cursor=cache+16,*end=cache+size;unsigned registered=0,skipped=0;BOOL valid=TRUE;
+    LONG njobs=0,misses=0;
+    /* Phase A (single-threaded): parse cache.bin in order, open each song once
+     * to derive its path key and file identity, and resolve persistent-cache
+     * hits. Misses are queued for the worker threads; hits fill hex up front. */
     for(DWORD i=0;i<header[2]&&valid;i++){
         const char *fields[7];
         for(int j=0;j<7;j++){
@@ -289,15 +378,34 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
         }
         if(!valid||end-cursor<29){valid=FALSE;break;}cursor+=29;
         if(strncmp(fields[0],"hst:",4))continue; /* Bundled tracks have fixed shared IDs. */
-        char hash[65];
-        if(!song_hash(fields[0],hash)){skipped++;continue;}
+        SongJob *job=jobs+njobs;
+        job->path=fields[0]+4;job->song_id=fields[1];job->title=fields[2];job->artist=fields[3];
+        WCHAR name[CAP];
+        if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,job->path,-1,name,CAP)){skipped++;continue;}
+        HANDLE file=CreateFileW(name,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
+        if(file==INVALID_HANDLE_VALUE){skipped++;continue;}
+        job->cacheable=GetFileInformationByHandle(file,&job->identity)&&song_path_key(name,job->key);
+        if(job->cacheable&&song_hash_cached(job->key,&job->identity,job->hex))job->done=TRUE;
+        else{job->miss=TRUE;misses++;}
+        CloseHandle(file);njobs++;
+    }
+    /* Phase B (parallel): workers hash the misses on independent providers. */
+    song_hash_misses(jobs,njobs,misses);
+    /* Phase C (single-threaded): store new entries, count reads and build the
+     * JSON body in cache.bin order, exactly as the old single-pass loop did. */
+    for(LONG j=0;j<njobs;j++){
+        SongJob *job=jobs+j;
+        if(job->miss)song_hash_reads++;
+        if(!job->done){skipped++;continue;}
+        if(job->miss&&job->cacheable)song_hash_store(job->key,&job->identity,job->hex);
         if(registered++)song_append(&body,",");
-        song_append(&body,"{\"song_id\":");song_json(&body,fields[1]);
-        song_append(&body,",\"sha256\":");song_json(&body,hash);
-        song_append(&body,",\"title\":");song_json(&body,fields[2]);
-        song_append(&body,",\"artist\":");song_json(&body,fields[3]);song_append(&body,"}");
+        song_append(&body,"{\"song_id\":");song_json(&body,job->song_id);
+        song_append(&body,",\"sha256\":");song_json(&body,job->hex);
+        song_append(&body,",\"title\":");song_json(&body,job->title);
+        song_append(&body,",\"artist\":");song_json(&body,job->artist);song_append(&body,"}");
     }
     song_append(&body,"]}");valid=valid&&cursor==end&&!body.failed;
+    free(jobs);
     free(cache);
     song_hash_save();
     song_crypto_release();

@@ -3,7 +3,7 @@ using System;using System.IO;using System.Linq;using System.Collections.Generic;
 using System.Text.RegularExpressions;using dnlib.DotNet;using dnlib.DotNet.Emit;using dnlib.DotNet.Writer;
 class LastFmPatchVerify {
  static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
- static byte[] Array(string source,string name){return Regex.Match(source,name+@"\[\]=\{([^}]+)\}").Groups[1].Value.Split(',').Select(x=>x.Trim()).Where(x=>x.Length>0).Select(x=>Convert.ToByte(x,x.StartsWith("0x")?16:10)).ToArray();}
+ static byte[] Array(string source,string name){return Regex.Match(source,name+@"\[\]\s*=\s*\{([^}]+)\}").Groups[1].Value.Split(',').Select(x=>x.Trim()).Where(x=>x.Length>0).Select(x=>Convert.ToByte(x,x.StartsWith("0x")?16:10)).ToArray();}
  static string Body(MethodDef method){return string.Join("\n",method.Body.Instructions.Select(i=>i.ToString()));}
  static void Main(string[] args){
   byte[] game=File.ReadAllBytes(args[0]);using var original=ModuleDefMD.Load(game);
