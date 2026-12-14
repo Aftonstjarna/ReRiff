@@ -11,7 +11,7 @@
 static void log_line(const char *message) {
     puts(message);
 }
-#include "flac_sample_rate.h"
+#include "audio_decode_dispatch.h"
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -91,6 +91,15 @@ static LONG CALLBACK stop_test_fault(EXCEPTION_POINTERS *fault) {
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
+static DWORD WINAPI dispatch_thread_proc(LPVOID ctx) {
+    BYTE *entry = (BYTE *)ctx;
+    BYTE *dispatch = entry + sizeof(void *);
+    void *fn;
+    RrDecodeWorkerThread *worker;
+    memcpy(&fn, entry, sizeof(fn));
+    memcpy(&worker, dispatch, sizeof(worker));
+    return ((DWORD(__thiscall *)(void *))fn)(worker);
+}
 int wmain(int argc, WCHAR **argv) {
     AddVectoredExceptionHandler(1, stop_test_fault);
     CHECK(argc == 4 || argc == 5);
@@ -118,20 +127,21 @@ int wmain(int argc, WCHAR **argv) {
            (unsigned long)*(DWORD *)((BYTE *)image + 0x52d4b4));
     fflush(stdout);
     CHECK(relocate_native_image((BYTE *)image));
-    CHECK(resolve_native_imports((BYTE *)image) && flac_bind_original((BYTE *)image));
-    printf("IAT new=%p free=%p\n", *(void **)((BYTE *)image + 0x52d4b4), (void *)flac_free);
+    CHECK(resolve_native_imports((BYTE *)image) && audio_bind_original((BYTE *)image));
+    printf("IAT new=%p free=%p\n", *(void **)((BYTE *)image + 0x52d4b4), (void *)audio_free);
     fflush(stdout);
     if (argc == 5)
         return 0;
-    BYTE *site = (BYTE *)image + 0x8db0b;
+    BYTE *site = (BYTE *)image + RR_RVA_DECODE_WORKER_DISPATCH;
     DWORD guard_protection, guard_ignored;
     CHECK(VirtualProtect(site, 1, PAGE_EXECUTE_READWRITE, &guard_protection));
+    BYTE saved_first = site[0];
     site[0] = 0x90;
-    CHECK(!flac_bind_original((BYTE *)image));
-    site[0] = 0xe8;
+    CHECK(!audio_bind_original((BYTE *)image));
+    site[0] = saved_first;
     CHECK(VirtualProtect(site, 1, guard_protection, &guard_ignored));
-    CHECK(install_flac_sample_rate((BYTE *)image));
-    CHECK(install_flac_sample_rate((BYTE *)image));
+    CHECK(install_audio_decode_dispatch((BYTE *)image));
+    CHECK(install_audio_decode_dispatch((BYTE *)image));
     FILE *input = _wfopen(argv[2], L"rb");
     CHECK(input);
     CHECK(!fseek(input, 0, SEEK_END));
@@ -145,28 +155,46 @@ int wmain(int argc, WCHAR **argv) {
     CHECK(rate);
     float *original = NULL;
     int original_frames = 0;
-    char artist[256] = {0}, title[256] = {0};
+    char title[256] = {0}, artist[256] = {0};
     puts("TEST: calling original FLAC decoder");
     fflush(stdout);
-    unsigned ok =
-        flac_call_decode(flac_decode_original, data, (unsigned)size, &original_frames, &original,
-                         &original_frames, artist, &original_frames, title, &original_frames);
+    unsigned ok = audio_call_decoder_7(audio_flac_original, data, (unsigned)size, &original_frames,
+                                       &original, &original_frames, title, &original_frames,
+                                       artist, &original_frames);
     printf("TEST: original returned %u, frames=%d buffer=%p\n", ok, original_frames,
            (void *)original);
     fflush(stdout);
     CHECK((ok & 255) && original && original_frames > 0);
-    float *converted = NULL;
-    int frames = 0;
-    char patched_artist[256] = {0}, patched_title[256] = {0};
-    /* Invoke the actual installed CALL target through the caller-pop shim. */
-    BYTE *call = (BYTE *)image + 0x8db0b;
-    int32_t relative;
-    memcpy(&relative, call + 1, 4);
-    void *entry = call + 5 + relative;
-    ok = flac_call_decode(entry, data, (unsigned)size, &frames, &converted, &frames, patched_artist,
-                          &frames, patched_title, &frames);
-    CHECK((ok & 255) && converted && frames > 0);
-    CHECK(!memcmp(artist, patched_artist, 256) && !memcmp(title, patched_title, 256));
+    BYTE *copied = (BYTE *)audio_new_array((unsigned)size);
+    CHECK(copied);
+    memcpy(copied, data, (size_t)size);
+    RrDecodeWorkerThread worker;
+    ZeroMemory(&worker, sizeof(worker));
+    worker.request_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    worker.idle_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    CHECK(worker.request_event && worker.idle_event);
+    memcpy(worker.path.storage.inline_buf, "track.flac", 11);
+    worker.path.length = 10;
+    worker.path.capacity = 15;
+    worker.target_rate = 44100;
+    worker.input_buf = copied;
+    worker.input_size = (uint32_t)size;
+    void *ctx[2] = {(void *)(site), &worker};
+    HANDLE thread = CreateThread(NULL, 0, dispatch_thread_proc, ctx, 0, NULL);
+    CHECK(thread);
+    CHECK(SetEvent((HANDLE)worker.request_event));
+    CHECK(WaitForSingleObject((HANDLE)worker.idle_event, 30000) == WAIT_OBJECT_0);
+    worker.stop = 1;
+    CHECK(SetEvent((HANDLE)worker.request_event));
+    CHECK(WaitForSingleObject(thread, 10000) == WAIT_OBJECT_0);
+    CloseHandle(thread);
+    CloseHandle((HANDLE)worker.request_event);
+    CloseHandle((HANDLE)worker.idle_event);
+    float *converted = worker.out_samples;
+    int frames = worker.out_count;
+    CHECK(converted && frames > 0);
+    CHECK(!worker.input_buf && !worker.input_size);
+    CHECK(!memcmp(title, worker.title, 256) && !memcmp(artist, worker.artist, 256));
     if (rate == 44100)
         CHECK(frames == original_frames &&
               !memcmp(original, converted, (size_t)frames * sizeof(float)));
@@ -178,11 +206,11 @@ int wmain(int argc, WCHAR **argv) {
     CHECK(output);
     CHECK(fwrite(converted, sizeof(float), (size_t)frames, output) == (size_t)frames);
     CHECK(!fclose(output));
-    printf("PASS: original decoder, hook ABI, metadata and sample counts; source_rate=%u "
+    printf("PASS: original decoder, dispatch hook, metadata and sample counts; source_rate=%u "
            "original_frames=%d frames=%d duration=%.9f\n",
            rate, original_frames, frames, frames / 44100.);
-    flac_delete_array(original);
-    flac_delete_array(converted);
+    audio_delete_array(original);
+    audio_delete_array(converted);
     free(data);
     return 0;
 }

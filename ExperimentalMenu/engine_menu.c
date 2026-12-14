@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <wchar.h>
+#include "game_layouts.h"
 
 #define DllMain NotificationDllMain
 #define ReRiffShowServerToastW NativeServerToastW
@@ -1169,7 +1170,7 @@ static BOOL validate_image(BYTE *base) {
     return validate_image_at(base, (uintptr_t)base);
 }
 
-#include "flac_sample_rate.h"
+#include "audio_decode_dispatch.h"
 #include "mod_localization.h"
 #include "mods_vfs.h"
 static BOOL latin_pack_enabled(void) {
@@ -1354,8 +1355,8 @@ __declspec(dllexport) BOOL __cdecl ReRiffStartEngineMenu(void) {
         log_line("Permanent Rank hook refused: original checker differs.");
     start_progression_probe(base);
     start_car_trace(base);
-    if (!install_flac_sample_rate(base))
-        log_line("FLAC sample-rate patch guard refused; original decoder retained.");
+    if (!install_audio_decode_dispatch(base))
+        log_line("Audio decode dispatch guard refused; original decoder retained.");
     void **table = (void **)(base + 0x7a5a7c);
     DWORD protection;
     if (!VirtualProtect(table, 27 * sizeof(void *), PAGE_READWRITE, &protection))

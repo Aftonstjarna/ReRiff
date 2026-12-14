@@ -1,4 +1,6 @@
 /* Native VSync override and unlocked frame-time pacing for Game.exe. */
+#include "game_layouts.h"
+
 static volatile float vsync_slot_ms[2];
 static volatile float vsync_last_ms;
 static DWORD vsync_cached_frame = (DWORD)-1;
@@ -31,10 +33,12 @@ static BOOL vsync_current_interval(DWORD *out) {
     if (!out)
         return FALSE;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
-    void **singleton = (void **)(base + 0x7fcc44);
-    if (!readable(singleton, 4) || !readable(*singleton, 0x1f0))
+    RrGraphicsBackend **singleton = (RrGraphicsBackend **)(base + RR_RVA_GRAPHICS_BACKEND_PTR);
+    if (!readable(singleton, sizeof(*singleton)) ||
+        !readable(*singleton, offsetof(RrGraphicsBackend, presentation_interval) +
+                                  sizeof((*singleton)->presentation_interval)))
         return FALSE;
-    *out = *(DWORD *)((BYTE *)*singleton + 0x1ec);
+    *out = (*singleton)->presentation_interval;
     return TRUE;
 }
 
@@ -102,11 +106,12 @@ static void vsync_set_framerate_limit(int limit) {
 }
 
 __attribute__((used, force_align_arg_pointer)) static float __cdecl
-vsync_pace_unlocked(BYTE *backend) {
+vsync_pace_unlocked(void *backend_ptr) {
+    RrGraphicsBackend *backend = (RrGraphicsBackend *)backend_ptr;
     LARGE_INTEGER now, freq;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&now);
-    DWORD prev_qpc = *(DWORD *)(backend + 0x4c0);
+    DWORD prev_qpc = backend->last_frame_qpc_lo;
     LONG cap = InterlockedCompareExchange(&vsync_fps_cap, 0, 0);
     double min_ms = cap > 0 ? (1000.0 / (double)cap) : 0.25;
     BOOL can_sleep = cap > 0 && InterlockedCompareExchange(&vsync_timer_period_state, 0, 0) > 0;
@@ -128,15 +133,15 @@ vsync_pace_unlocked(BYTE *backend) {
     if (!(frame_ms > 0.0f))
         frame_ms = 1.0f;
     float sim_ms = frame_ms > 100.0f ? 100.0f : frame_ms;
-    DWORD slot = *(DWORD *)(backend + 0x488);
-    DWORD prev_vblanks = *(DWORD *)(backend + 0x4c8);
-    float refresh_ms = *(float *)(backend + 0x4b4);
+    DWORD slot = backend->active_buffer_index;
+    DWORD prev_vblanks = backend->frame_ticks;
+    float refresh_ms = backend->frame_interval_ms;
     if (refresh_ms > 0.0f && prev_vblanks <= 30)
-        *(float *)(backend + 0x4cc) += (sim_ms - (float)prev_vblanks * refresh_ms) * 0.001f;
-    *(DWORD *)(backend + 0x4d0 + (slot & 1U) * 4) = 1;
-    *(DWORD *)(backend + 0x4d8) = 1;
-    *(DWORD *)(backend + 0x4c0) = now.LowPart;
-    *(float *)(backend + 0xb90) = frame_ms;
+        backend->elapsed_time += (sim_ms - (float)prev_vblanks * refresh_ms) * 0.001f;
+    backend->frame_steps[slot & 1U] = 1;
+    backend->last_frame_steps = 1;
+    backend->last_frame_qpc_lo = now.LowPart;
+    backend->last_frame_ms = frame_ms;
     vsync_slot_ms[slot & 1U] = sim_ms;
     vsync_last_ms = sim_ms;
     return frame_ms;
@@ -181,19 +186,21 @@ static VsyncUiRepeatSlot *vsync_ui_slot(void *screen) {
     return slot;
 }
 
-static int __thiscall vsync_ui_screen_tick(void *screen, float dt, DWORD skip_input, DWORD arg3) {
+static int __thiscall vsync_ui_screen_tick(void *screen_ptr, float dt, DWORD skip_input,
+                                           DWORD arg3) {
+    RrUiScreen *screen = (RrUiScreen *)screen_ptr;
     if (InterlockedCompareExchange(&vsync_enabled, 0, 0) != 0 || !screen ||
         (skip_input & 0xffU) != 0)
-        return vsync_ui_tick_original(screen, dt, skip_input, arg3);
+        return vsync_ui_tick_original(screen_ptr, dt, skip_input, arg3);
 
-    int dir_before = *(int *)((BYTE *)screen + 0x2c);
-    int item_before = *(int *)((BYTE *)screen + 0x34);
-    int count_before = *(int *)((BYTE *)screen + 0x30);
+    int dir_before = screen->repeat_dir;
+    int item_before = screen->repeat_item_id;
+    int count_before = screen->repeat_countdown;
     int bump = (dir_before != 0 ? 1 : 0) + (item_before != -1 ? 1 : 0);
-    VsyncUiRepeatSlot *slot = vsync_ui_slot(screen);
+    VsyncUiRepeatSlot *slot = vsync_ui_slot(screen_ptr);
     if (bump == 0 || count_before <= 0) {
         slot->accum = 0.0f;
-        return vsync_ui_tick_original(screen, dt, skip_input, arg3);
+        return vsync_ui_tick_original(screen_ptr, dt, skip_input, arg3);
     }
 
     float clamped_dt = dt;
@@ -205,17 +212,17 @@ static int __thiscall vsync_ui_screen_tick(void *screen, float dt, DWORD skip_in
     slot->accum += clamped_dt * 60.0f;
     int steps = (int)slot->accum;
     if (steps <= 0) {
-        *(int *)((BYTE *)screen + 0x30) = count_before + bump;
-        int result = vsync_ui_tick_original(screen, dt, skip_input, arg3);
-        int dir_after = *(int *)((BYTE *)screen + 0x2c);
-        int item_after = *(int *)((BYTE *)screen + 0x34);
-        int count_after = *(int *)((BYTE *)screen + 0x30);
+        screen->repeat_countdown = count_before + bump;
+        int result = vsync_ui_tick_original(screen_ptr, dt, skip_input, arg3);
+        int dir_after = screen->repeat_dir;
+        int item_after = screen->repeat_item_id;
+        int count_after = screen->repeat_countdown;
         if (dir_after == dir_before && item_after == item_before) {
-            *(int *)((BYTE *)screen + 0x30) = count_before;
+            screen->repeat_countdown = count_before;
         } else {
             slot->accum = 0.0f;
             if (count_after == count_before + bump)
-                *(int *)((BYTE *)screen + 0x30) = count_before;
+                screen->repeat_countdown = count_before;
         }
         return result;
     }
@@ -227,26 +234,26 @@ static int __thiscall vsync_ui_screen_tick(void *screen, float dt, DWORD skip_in
         int extra = steps - 1;
         if (extra >= count_before)
             extra = count_before - 1;
-        *(int *)((BYTE *)screen + 0x30) = count_before - extra;
+        screen->repeat_countdown = count_before - extra;
     }
-    int result = vsync_ui_tick_original(screen, dt, skip_input, arg3);
-    if (*(int *)((BYTE *)screen + 0x2c) != dir_before ||
-        *(int *)((BYTE *)screen + 0x34) != item_before)
+    int result = vsync_ui_tick_original(screen_ptr, dt, skip_input, arg3);
+    if (screen->repeat_dir != dir_before || screen->repeat_item_id != item_before)
         slot->accum = 0.0f;
     return result;
 }
 
-static float __thiscall vsync_frame_period(void *device) {
+static float __thiscall vsync_frame_period(void *device_ptr) {
+    RrGraphicsDevice *device = (RrGraphicsDevice *)device_ptr;
     if (InterlockedCompareExchange(&vsync_enabled, 0, 0) != 0) {
         vsync_cached_frame = (DWORD)-1;
-        float orig = vsync_period_original(device);
+        float orig = vsync_period_original(device_ptr);
         if (orig > 0.0f)
-            *(float *)((BYTE *)device + 0x2c) = 1.0f / orig;
+            device->fps = 1.0f / orig;
         return orig;
     }
-    DWORD frame = *(DWORD *)((BYTE *)device + 0x28);
+    DWORD frame = device->frame_number;
     if (frame != vsync_cached_frame) {
-        DWORD finished_slot = (*(DWORD *)((BYTE *)device + 0x2cd0)) ^ 1U;
+        DWORD finished_slot = device->active_slot ^ 1U;
         float ms = vsync_slot_ms[finished_slot & 1U];
         if (!(ms > 0.0f))
             ms = vsync_last_ms;
@@ -257,27 +264,29 @@ static float __thiscall vsync_frame_period(void *device) {
                 ms = 100.0f;
             vsync_cached_period = ms * 0.001f;
         } else {
-            vsync_cached_period = vsync_period_original(device);
+            vsync_cached_period = vsync_period_original(device_ptr);
         }
         if (vsync_cached_period > 0.0f)
-            *(float *)((BYTE *)device + 0x2c) = 1.0f / vsync_cached_period;
+            device->fps = 1.0f / vsync_cached_period;
         vsync_cached_frame = frame;
     }
     return vsync_cached_period;
 }
 
-static BYTE __thiscall vsync_case2_hook(void *backend, void *request) {
+static BYTE __thiscall vsync_case2_hook(void *backend_ptr, void *request_ptr) {
+    RrGraphicsBackend *backend = (RrGraphicsBackend *)backend_ptr;
+    const RrResetRequest *request = (const RrResetRequest *)request_ptr;
     DWORD desired = vsync_desired_interval();
-    if (*(DWORD *)((BYTE *)backend + 0x1ec) != desired) {
-        DWORD saved_samples = *(DWORD *)((BYTE *)backend + 0x250);
-        DWORD req_samples = *(DWORD *)((BYTE *)request + 0x18);
-        *(DWORD *)((BYTE *)backend + 0x250) = req_samples ^ 1U;
-        BYTE ok = vsync_case2_original(backend, request);
+    if (backend->presentation_interval != desired) {
+        DWORD saved_samples = backend->multisample_count;
+        DWORD req_samples = request->multisample_count;
+        backend->multisample_count = req_samples ^ 1U;
+        BYTE ok = vsync_case2_original(backend_ptr, request_ptr);
         if (!ok)
-            *(DWORD *)((BYTE *)backend + 0x250) = saved_samples;
+            backend->multisample_count = saved_samples;
         return ok;
     }
-    return vsync_case2_original(backend, request);
+    return vsync_case2_original(backend_ptr, request_ptr);
 }
 
 static BOOL vsync_apply_reset(void) {
@@ -320,29 +329,30 @@ static BOOL validate_vsync(BYTE *base, uintptr_t address) {
     static const BYTE ui_tick_bytes[] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0};
     static const BYTE ui_dir_repeat[] = {0xff, 0x4f, 0x30, 0x0f, 0x85, 0xaa, 0x02, 0x00, 0x00};
     static const BYTE ui_item_repeat[] = {0xff, 0x4f, 0x30, 0x75, 0x73};
-    return readable(base + 0x5fbf58, 4) &&
-           *(DWORD *)(base + 0x5fbf58) == (DWORD)(address + 0x92a50) &&
-           readable(base + 0x92a50, 11) && base[0x92a50] == 0xa1 &&
-           *(DWORD *)(base + 0x92a51) == (DWORD)(address + 0x7fcc44) &&
-           !memcmp(base + 0x92a55, period_fld, sizeof(period_fld)) &&
-           readable(base + 0xa1cd0, sizeof(case2_bytes)) &&
-           !memcmp(base + 0xa1cd0, case2_bytes, sizeof(case2_bytes)) &&
-           readable(base + 0xa1d22, sizeof(sample_cmp)) &&
-           !memcmp(base + 0xa1d22, sample_cmp, sizeof(sample_cmp)) &&
-           readable(base + 0xa1528, sizeof(pace_bytes)) &&
-           !memcmp(base + 0xa1528, pace_bytes, sizeof(pace_bytes)) &&
-           readable(base + 0xa17c5, sizeof(resume_bytes)) &&
-           !memcmp(base + 0xa17c5, resume_bytes, sizeof(resume_bytes)) &&
-           readable(base + 0x91b44, sizeof(device_fps_bytes)) &&
-           !memcmp(base + 0x91b44, device_fps_bytes, sizeof(device_fps_bytes)) &&
-           readable(base + 0x1153a0, sizeof(anim_fps_bytes)) &&
-           !memcmp(base + 0x1153a0, anim_fps_bytes, sizeof(anim_fps_bytes)) &&
-           readable(base + 0x8ec40, sizeof(ui_tick_bytes)) &&
-           !memcmp(base + 0x8ec40, ui_tick_bytes, sizeof(ui_tick_bytes)) &&
-           readable(base + 0x8f10e, sizeof(ui_dir_repeat)) &&
-           !memcmp(base + 0x8f10e, ui_dir_repeat, sizeof(ui_dir_repeat)) &&
-           readable(base + 0x8f3e2, sizeof(ui_item_repeat)) &&
-           !memcmp(base + 0x8f3e2, ui_item_repeat, sizeof(ui_item_repeat));
+    return readable(base + RR_RVA_VSYNC_PERIOD_VSLOT, 4) &&
+           *(DWORD *)(base + RR_RVA_VSYNC_PERIOD_VSLOT) == (DWORD)(address + RR_RVA_VSYNC_PERIOD_FN) &&
+           readable(base + RR_RVA_VSYNC_PERIOD_FN, 11) && base[RR_RVA_VSYNC_PERIOD_FN] == 0xa1 &&
+           *(DWORD *)(base + RR_RVA_VSYNC_PERIOD_FN + 1) ==
+               (DWORD)(address + RR_RVA_GRAPHICS_BACKEND_PTR) &&
+           !memcmp(base + RR_RVA_VSYNC_PERIOD_FN + 5, period_fld, sizeof(period_fld)) &&
+           readable(base + RR_RVA_VSYNC_CASE2_FN, sizeof(case2_bytes)) &&
+           !memcmp(base + RR_RVA_VSYNC_CASE2_FN, case2_bytes, sizeof(case2_bytes)) &&
+           readable(base + RR_RVA_VSYNC_CASE2_SAMPLE_CMP, sizeof(sample_cmp)) &&
+           !memcmp(base + RR_RVA_VSYNC_CASE2_SAMPLE_CMP, sample_cmp, sizeof(sample_cmp)) &&
+           readable(base + RR_RVA_VSYNC_PACE_SITE, sizeof(pace_bytes)) &&
+           !memcmp(base + RR_RVA_VSYNC_PACE_SITE, pace_bytes, sizeof(pace_bytes)) &&
+           readable(base + RR_RVA_VSYNC_PACE_RESUME, sizeof(resume_bytes)) &&
+           !memcmp(base + RR_RVA_VSYNC_PACE_RESUME, resume_bytes, sizeof(resume_bytes)) &&
+           readable(base + RR_RVA_VSYNC_DEVICE_FPS_SITE, sizeof(device_fps_bytes)) &&
+           !memcmp(base + RR_RVA_VSYNC_DEVICE_FPS_SITE, device_fps_bytes, sizeof(device_fps_bytes)) &&
+           readable(base + RR_RVA_VSYNC_ANIM_FPS_SITE, sizeof(anim_fps_bytes)) &&
+           !memcmp(base + RR_RVA_VSYNC_ANIM_FPS_SITE, anim_fps_bytes, sizeof(anim_fps_bytes)) &&
+           readable(base + RR_RVA_UI_SCREEN_TICK_FN, sizeof(ui_tick_bytes)) &&
+           !memcmp(base + RR_RVA_UI_SCREEN_TICK_FN, ui_tick_bytes, sizeof(ui_tick_bytes)) &&
+           readable(base + RR_RVA_UI_DIR_REPEAT_SITE, sizeof(ui_dir_repeat)) &&
+           !memcmp(base + RR_RVA_UI_DIR_REPEAT_SITE, ui_dir_repeat, sizeof(ui_dir_repeat)) &&
+           readable(base + RR_RVA_UI_ITEM_REPEAT_SITE, sizeof(ui_item_repeat)) &&
+           !memcmp(base + RR_RVA_UI_ITEM_REPEAT_SITE, ui_item_repeat, sizeof(ui_item_repeat));
 }
 
 static BOOL install_vsync(BYTE *base) {
@@ -353,17 +363,17 @@ static BOOL install_vsync(BYTE *base) {
     static const BYTE ui_tick_bytes[] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0};
     int limit = rr_framerate_limit(config_path);
     vsync_set_framerate_limit(limit);
-    if (!unicode_detour(base + 0xa1cd0, case2_bytes, sizeof(case2_bytes), (void *)vsync_case2_hook,
-                        (void **)&vsync_case2_original))
+    if (!unicode_detour(base + RR_RVA_VSYNC_CASE2_FN, case2_bytes, sizeof(case2_bytes),
+                        (void *)vsync_case2_hook, (void **)&vsync_case2_original))
         return FALSE;
-    vsync_pace_resume = base + 0xa17c5;
-    if (!unicode_detour(base + 0xa1528, pace_bytes, sizeof(pace_bytes), (void *)vsync_pace_entry,
-                        &vsync_pace_original))
+    vsync_pace_resume = base + RR_RVA_VSYNC_PACE_RESUME;
+    if (!unicode_detour(base + RR_RVA_VSYNC_PACE_SITE, pace_bytes, sizeof(pace_bytes),
+                        (void *)vsync_pace_entry, &vsync_pace_original))
         return FALSE;
-    if (!unicode_detour(base + 0x8ec40, ui_tick_bytes, sizeof(ui_tick_bytes),
+    if (!unicode_detour(base + RR_RVA_UI_SCREEN_TICK_FN, ui_tick_bytes, sizeof(ui_tick_bytes),
                         (void *)vsync_ui_screen_tick, (void **)&vsync_ui_tick_original))
         return FALSE;
-    void **period_slot = (void **)(base + 0x5fbf58);
+    void **period_slot = (void **)(base + RR_RVA_VSYNC_PERIOD_VSLOT);
     DWORD old, ignored;
     if (!VirtualProtect(period_slot, sizeof(void *), PAGE_READWRITE, &old))
         return FALSE;
