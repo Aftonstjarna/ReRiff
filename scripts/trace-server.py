@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-import threading
 import time
 import traceback
 import uuid
@@ -42,7 +43,9 @@ def operators(value):
 
 def body_info(data, content_type):
     info = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
-    if 'json' in content_type:
+    if len(data) > 64 * 1024:
+        info['body_omitted'] = 'too_large'
+    elif 'json' in content_type:
         try:
             info['json'] = redact(json.loads(data))
         except (ValueError, UnicodeError):
@@ -56,8 +59,12 @@ def instrument(server, output):
     from flask.signals import got_request_exception
     output.mkdir(parents=True, exist_ok=True)
     session = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8]
-    logfile = output / (session + '.jsonl')
-    lock = threading.Lock()
+    logfile = output / 'requests.jsonl'
+    handler = RotatingFileHandler(logfile, maxBytes=8 * 1024 * 1024, backupCount=4, encoding='utf-8')
+    logger = logging.getLogger('reriff.trace.' + session)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    logger.addHandler(handler)
     app = server.app
     # Replace upstream request logging, which writes credentials verbatim.
     for name in ('before_request_funcs', 'after_request_funcs'):
@@ -67,9 +74,7 @@ def instrument(server, output):
     server.log_line = lambda *_: None
 
     def write(record):
-        with lock:
-            with logfile.open('a', encoding='utf-8') as stream:
-                stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+        logger.info(json.dumps(record, ensure_ascii=False))
 
     @app.before_request
     def begin():
@@ -92,6 +97,8 @@ def instrument(server, output):
         # An earlier before_request (for example the admin gate) can abort
         # before begin() runs. Keep the response untouched in that case.
         if not getattr(g, 'trace_id', None):
+            return response
+        if response.status_code == 413:
             return response
         query = request.args.to_dict(flat=False)
         parsed = {}
