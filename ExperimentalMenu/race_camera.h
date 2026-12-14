@@ -295,9 +295,10 @@ static void race_read_controls(const WCHAR *client) {
 static void race_camera_weight(void *camera, int active, float weight) {
     if (!readable(camera, 24))
         return;
-    *((BYTE *)camera + 12) = (BYTE)(active ? 1 : 0);
-    *((float *)((BYTE *)camera + 16)) = weight;
-    *((float *)((BYTE *)camera + 20)) = 0.0f;
+    RrGameCamera *gc = (RrGameCamera *)camera;
+    gc->active = (uint8_t)(active ? 1 : 0);
+    gc->weight = weight;
+    gc->blend = 0.0f;
 }
 
 static void race_camera_rotate(float *v, const float axis[3], float angle) {
@@ -369,14 +370,15 @@ static void race_camera_axes(float *stickX, float *stickY, float *dx, float *dy,
 static void *race_camera_find(void *set, int mode) {
     if (!readable(set, 24))
         return NULL;
-    void **begin = *(void ***)((BYTE *)set + 12), **end = *(void ***)((BYTE *)set + 16);
+    const RrCameraSet *cs = (const RrCameraSet *)set;
+    void **begin = cs->cameras_begin, **end = cs->cameras_end;
     if (!begin || !end || end < begin || (BYTE *)end - (BYTE *)begin > 4096)
         return NULL;
     for (void **item = begin; item < end; item++) {
         void *camera = *item;
         if (!readable(camera, 24))
             continue;
-        if (*(int *)((BYTE *)camera + 8) == mode)
+        if (((const RrGameCamera *)camera)->mode == mode)
             return camera;
     }
     return NULL;
@@ -430,12 +432,13 @@ static void race_camera_update(void *camera, void *player, float dt) {
     float position[3], forward[3];
     if (!race_camera_player(player, position, forward))
         return;
-    float *look = (float *)((BYTE *)camera + 200);
+    RrGameCamera *gc = (RrGameCamera *)camera;
+    float *look = gc->look_target;
     look[0] = position[0];
     look[1] = position[1] + 1.75f;
     look[2] = position[2];
-    *((float *)((BYTE *)camera + 212)) = 0.0f;
-    *((float *)((BYTE *)camera + 216)) = 8.0f;
+    gc->orbit_pitch = 0.0f;
+    gc->orbit_distance = 8.0f;
     float behind = (float)atan2(-forward[2], -forward[0]);
     if (race_camera_reset) {
         race_camera_yaw = behind;
@@ -471,20 +474,21 @@ static void race_camera_update(void *camera, void *player, float dt) {
         race_camera_pitch = 1.1f;
     if (race_camera_pitch < -1.1f)
         race_camera_pitch = -1.1f;
-    *((float *)((BYTE *)camera + 220)) = race_camera_yaw;
+    gc->orbit_yaw = race_camera_yaw;
 }
 
 static void race_camera_activate(void *set, float dt, int index) {
     if (!readable(set, 88))
         return;
-    void *player = *(void **)((BYTE *)set + 4);
+    RrCameraSet *cs = (RrCameraSet *)set;
+    void *player = cs->player;
     void *orbit = race_camera_find(set, 12);
     if (!player || !orbit)
         return;
     if (index < 0 || index >= 12)
         return;
     if (!race_normal_mode[index]) {
-        int mode = readable(set, 112) ? *((int *)((BYTE *)set + 44)) : 0;
+        int mode = readable(set, 112) ? cs->active_mode : 0;
         if (mode == 12 || mode == 0)
             mode = 3;
         race_normal_mode[index] = mode;
@@ -494,26 +498,26 @@ static void race_camera_activate(void *set, float dt, int index) {
         normal = race_camera_find(set, 3);
     if (!race_camera_free) {
         if (readable(set, 112)) {
-            int mode = *((int *)((BYTE *)set + 44));
+            int mode = cs->active_mode;
             if (mode != 12 && mode != 0)
                 race_normal_mode[index] = mode;
         }
-        *((BYTE *)set + 80) = 1;
+        cs->auto_switch = 1;
         if (normal)
             race_camera_weight(normal, 1, 1.0f);
         race_camera_weight(orbit, 0, 0.0f);
         return;
     }
-    *((BYTE *)set + 80) = 0;
+    cs->auto_switch = 0;
     if (readable(set, 112)) {
         /* A pending switch is a game request (finish, scripted, pause).
          * Yield instead of clearing it, so the end camera can run. */
-        if (*((int *)((BYTE *)set + 100)) || *((int *)((BYTE *)set + 108))) {
+        if (cs->pending_mode || cs->pending_transition) {
             race_camera_disable();
             return;
         }
     }
-    void **begin = *(void ***)((BYTE *)set + 12), **end = *(void ***)((BYTE *)set + 16);
+    void **begin = cs->cameras_begin, **end = cs->cameras_end;
     if (begin && end && end >= begin && (BYTE *)end - (BYTE *)begin <= 4096) {
         for (void **item = begin; item < end; item++) {
             void *other = *item;
@@ -539,13 +543,14 @@ static void race_camera_activate(void *set, float dt, int index) {
         if (race_camera_player(player, position, forward)) {
             /* Keep the normal camera's field of view; the orbit camera's
              * default FOV is lower and looked like an unwanted zoom. */
-            float fov = *((float *)((BYTE *)source + 48)) + race_camera_fov_offset;
+            RrGameCamera *src_cam = (RrGameCamera *)source, *orb_cam = (RrGameCamera *)orbit;
+            float fov = src_cam->fov + race_camera_fov_offset;
             if (fov < 20.0f)
                 fov = 20.0f;
             if (fov > 120.0f)
                 fov = 120.0f;
-            *((float *)((BYTE *)orbit + 48)) = fov;
-            float *src = (float *)((BYTE *)source + 56), *dst = (float *)((BYTE *)orbit + 56);
+            orb_cam->fov = fov;
+            float *src = src_cam->transform, *dst = orb_cam->transform;
             memcpy(dst, src, 48);
             float behind = (float)atan2(-forward[2], -forward[0]);
             float yaw = race_camera_yaw - behind;
@@ -597,7 +602,7 @@ static void *race_photo_final_camera(BYTE *base, int *set_index) {
         void *set = ((void **)manager)[index];
         if (!set || !readable(set, 12))
             continue;
-        void *viewport = *(void **)((BYTE *)set + 8);
+        void *viewport = ((const RrCameraSet *)set)->viewport;
         if (!readable(viewport, 432))
             continue;
         void *camera = *(void **)((BYTE *)viewport + 428);
@@ -627,17 +632,17 @@ static void *race_photo_audio(BYTE *base) {
 }
 
 static void race_photo_pause_music(BYTE *base) {
-    void *audio = race_photo_audio(base);
-    if (!audio || *((BYTE *)audio + 109))
+    RrAudioManager *audio = (RrAudioManager *)race_photo_audio(base);
+    if (!audio || audio->music_paused)
         return;
-    void *source = *(void **)((BYTE *)audio + 100);
+    void *source = audio->music_source;
     if (!readable(source, 4))
         return;
     void **vtable = *(void ***)source;
     if (!readable(vtable, 8) || !vtable[1])
         return;
     ((void(__thiscall *)(void *))vtable[1])(source);
-    *((BYTE *)audio + 109) = 1;
+    audio->music_paused = 1;
     race_photo_music_paused = TRUE;
     log_line("Photo mode: music paused.");
 }
@@ -645,15 +650,15 @@ static void race_photo_pause_music(BYTE *base) {
 static void race_photo_resume_music(BYTE *base) {
     if (!race_photo_music_paused)
         return;
-    void *audio = race_photo_audio(base);
-    if (audio && *((BYTE *)audio + 109)) {
-        void *source = *(void **)((BYTE *)audio + 100);
+    RrAudioManager *audio = (RrAudioManager *)race_photo_audio(base);
+    if (audio && audio->music_paused) {
+        void *source = audio->music_source;
         if (readable(source, 4)) {
             void **vtable = *(void ***)source;
             if (readable(vtable, 4) && vtable[0])
                 ((void(__thiscall *)(void *))vtable[0])(source);
         }
-        *((BYTE *)audio + 109) = 0;
+        audio->music_paused = 0;
         log_line("Photo mode: music resumed.");
     }
     race_photo_music_paused = FALSE;
@@ -662,8 +667,8 @@ static void race_photo_resume_music(BYTE *base) {
 static BOOL race_photo_begin(BYTE *base) {
     if (!readable(base + 0x7d6668, 4))
         return FALSE;
-    void *race = *(void **)(base + 0x7d6668);
-    if (!readable(race, 13) || *((BYTE *)race + 12)) {
+    RrRaceManager *race = *(RrRaceManager **)(base + 0x7d6668);
+    if (!readable(race, 13) || race->paused) {
         log_line("Photo mode refused: the race is already paused.");
         return FALSE;
     }
@@ -678,14 +683,14 @@ static BOOL race_photo_begin(BYTE *base) {
              set_index, camera);
     log_line(begin);
     race_photo_clip_camera = camera;
-    race_photo_saved_far = *((float *)((BYTE *)camera + 12));
+    race_photo_saved_far = ((const RrRenderCamera *)camera)->far_clip;
     if (race_photo_far_clip > 0) {
         char clip[128];
         snprintf(clip, sizeof(clip), "Photo mode far clip: %.0f -> %.0f.", race_photo_saved_far,
                  race_photo_far_clip);
         log_line(clip);
     }
-    float *matrix = (float *)((BYTE *)camera + 68);
+    float *matrix = ((RrRenderCamera *)camera)->view_matrix;
     for (int row = 0; row < 3; row++) {
         race_photo_base_right[row] = matrix[row];
         race_photo_base_up[row] = matrix[3 + row];
@@ -695,7 +700,7 @@ static BOOL race_photo_begin(BYTE *base) {
     race_photo_yaw = 0;
     race_photo_pitch = 0;
     race_photo_roll = 0;
-    *((BYTE *)race + 12) = 1;
+    race->paused = 1;
     race_photo_paused_by_us = TRUE;
     log_line("Photo mode: pause byte set.");
     race_photo_hud_user_toggled = FALSE;
@@ -721,13 +726,13 @@ static void race_photo_end(BYTE *base, BOOL resume) {
     race_photo_active = FALSE;
     race_photo_roll = 0;
     if (race_photo_clip_camera && readable(race_photo_clip_camera, 16) && race_photo_saved_far > 0)
-        *((float *)((BYTE *)race_photo_clip_camera + 12)) = race_photo_saved_far;
+        ((RrRenderCamera *)race_photo_clip_camera)->far_clip = race_photo_saved_far;
     race_photo_clip_camera = NULL;
     race_photo_restore_hud(base);
     if (resume && race_photo_paused_by_us && readable(base + 0x7d6668, 4)) {
-        void *race = *(void **)(base + 0x7d6668);
-        if (readable(race, 13) && *((BYTE *)race + 12))
-            *((BYTE *)race + 12) = 0;
+        RrRaceManager *race = *(RrRaceManager **)(base + 0x7d6668);
+        if (readable(race, 13) && race->paused)
+            race->paused = 0;
     }
     race_photo_resume_music(base);
     race_photo_paused_by_us = FALSE;
@@ -810,7 +815,7 @@ static void race_photo_move(float *x, float *y, float *z, float *roll, BOOL *boo
 static void race_photo_apply_far(void *camera) {
     if (race_photo_far_clip <= 0 || !readable(camera, 16))
         return;
-    *((float *)((BYTE *)camera + 12)) = race_photo_far_clip;
+    ((RrRenderCamera *)camera)->far_clip = race_photo_far_clip;
 }
 /* Called before the original camera tick so a projection rebuilt from
  * elCamera+8/+12 sees the photo-mode far plane. */
@@ -826,7 +831,7 @@ static void race_photo_trace_clip(void *camera, int set_index) {
     if (!race_camera_trace || !readable(camera, 252))
         return;
     char line[720];
-    float *matrix = (float *)((BYTE *)camera + 68);
+    float *matrix = ((RrRenderCamera *)camera)->view_matrix;
     snprintf(line, sizeof(line),
              "Photo clip probe set=%d camera=%p pos=%.2f,%.2f,%.2f fwd=%.3f,%.3f,%.3f.", set_index,
              camera, matrix[9], matrix[10], matrix[11], matrix[6], matrix[7], matrix[8]);
@@ -924,7 +929,7 @@ static void race_photo_update(BYTE *base, float dt) {
     }
     race_photo_clip_camera = camera;
     race_photo_apply_far(camera);
-    float *matrix = (float *)((BYTE *)camera + 68);
+    float *matrix = ((RrRenderCamera *)camera)->view_matrix;
     for (int row = 0; row < 3; row++) {
         matrix[row] = rightVector[row];
         matrix[3 + row] = upVector[row];
@@ -963,8 +968,8 @@ static void race_photo_frame(BYTE *base, float dt) {
         race_photo_end(base, FALSE);
         return;
     }
-    void *race = *(void **)(base + 0x7d6668);
-    if (!readable(race, 13) || !*((BYTE *)race + 12)) {
+    const RrRaceManager *race = *(const RrRaceManager **)(base + 0x7d6668);
+    if (!readable(race, 13) || !race->paused) {
         race_photo_end(base, FALSE);
         return;
     }
@@ -1038,10 +1043,11 @@ static void race_camera_frame(void) {
             void *set = ((void **)manager)[set_index];
             if (!set || !readable(set, 112))
                 continue;
-            void *player = *(void **)((BYTE *)set + 4);
-            int active = *((int *)((BYTE *)set + 44));
-            int pending = *((int *)((BYTE *)set + 100));
-            void **begin = *(void ***)((BYTE *)set + 12), **end = *(void ***)((BYTE *)set + 16);
+            const RrCameraSet *cs = (const RrCameraSet *)set;
+            void *player = cs->player;
+            int active = cs->active_mode;
+            int pending = cs->pending_mode;
+            void **begin = cs->cameras_begin, **end = cs->cameras_end;
             int count = (begin && end && end >= begin && (BYTE *)end - (BYTE *)begin <= 4096)
                             ? (int)(end - begin)
                             : -1;
@@ -1060,16 +1066,17 @@ static void race_camera_frame(void) {
                     log_line(line);
                     continue;
                 }
-                int mode = *((int *)((BYTE *)camera + 8));
-                int cam_active = *((BYTE *)camera + 12);
-                float weight = *((float *)((BYTE *)camera + 16));
-                float weight2 = *((float *)((BYTE *)camera + 20));
-                float blend = *((float *)((BYTE *)camera + 48));
-                float *m = (float *)((BYTE *)camera + 56);
+                const RrGameCamera *gc = (const RrGameCamera *)camera;
+                int mode = gc->mode;
+                int cam_active = gc->active;
+                float weight = gc->weight;
+                float weight2 = gc->blend;
+                float blend = gc->fov;
+                const float *m = gc->transform;
                 float px = m[9], py = m[10], pz = m[11];
                 float lx = 0, ly = 0, lz = 0;
                 if (mode == 12) {
-                    float *look = (float *)((BYTE *)camera + 200);
+                    const float *look = gc->look_target;
                     lx = look[0];
                     ly = look[1];
                     lz = look[2];
@@ -1081,10 +1088,10 @@ static void race_camera_frame(void) {
                          px, py, pz, lx, ly, lz);
                 log_line(line);
             }
-            void *viewport = *(void **)((BYTE *)set + 8);
+            void *viewport = cs->viewport;
             void *elcamera = readable(viewport, 432) ? *(void **)((BYTE *)viewport + 428) : NULL;
             if (readable(elcamera, 116)) {
-                float *fm = (float *)((BYTE *)elcamera + 68);
+                const float *fm = ((const RrRenderCamera *)elcamera)->view_matrix;
                 snprintf(line, sizeof(line),
                          "Race camera set %d final viewport=%p pos=%.2f,%.2f,%.2f", set_index,
                          elcamera, fm[9], fm[10], fm[11]);

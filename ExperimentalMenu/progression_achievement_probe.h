@@ -27,8 +27,12 @@ static BOOL achievement_probe_snapshot(void *menu, void *ui, char *text, size_t 
         return FALSE;
     void *definitions;
     unsigned sprites;
-    if (!ui || !progression_probe_read((BYTE *)ui + 12, &definitions, 4) ||
-        !progression_probe_read((BYTE *)ui + 16, &sprites, 4) || !definitions || sprites < 188 ||
+    if (!ui ||
+        !progression_probe_read((BYTE *)ui + offsetof(RrUiSpriteManager, definitions), &definitions,
+                                4) ||
+        !progression_probe_read((BYTE *)ui + offsetof(RrUiSpriteManager, definition_count),
+                                &sprites, 4) ||
+        !definitions || sprites < 188 ||
         sprites > 4096)
         return FALSE;
     int used = snprintf(text, capacity,
@@ -43,8 +47,10 @@ static BOOL achievement_probe_snapshot(void *menu, void *ui, char *text, size_t 
         unsigned child_count;
         float rectangle[6];
         if (!progression_probe_read(rows + samples[sample], &row, 4) ||
-            !achievement_probe_vector(row, 376, &children, &child_count, 16) ||
-            !progression_probe_read((BYTE *)row + 32, rectangle, sizeof(rectangle)))
+            !achievement_probe_vector(row, offsetof(RrUiItem, children_begin), &children,
+                                      &child_count, 16) ||
+            !progression_probe_read((BYTE *)row + offsetof(RrUiItem, x), rectangle,
+                                    sizeof(rectangle)))
             return FALSE;
         int size = snprintf(text + used, capacity - (size_t)used,
                             " row[%u]={children:%u,x:%.2f,y:%.2f,w:%.2f,h:%.2f}", samples[sample],

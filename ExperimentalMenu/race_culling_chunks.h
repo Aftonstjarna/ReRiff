@@ -330,7 +330,9 @@ static void race_culling_road_chunks_apply(void) {
                 BYTE *custom =
                     readable(chunk->strip + 256, 4) ? *(BYTE **)(chunk->strip + 256) : NULL;
                 float pad =
-                    custom && readable(custom, 180) && *((BYTE *)custom + 20) == 0 ? 3.0f : 0.0f;
+                    custom && readable(custom, 180) && ((const RrSceneVisual *)custom)->visible == 0
+                        ? 3.0f
+                        : 0.0f;
                 crosses = race_occluder_chunk_crosses(chunk, pad);
             }
             if (race_chunk_should_hide(chunk, race_occluder_block, distance, crosses))
@@ -354,7 +356,7 @@ static void race_culling_road_chunk_release(RaceRoadChunk *chunk) {
     BYTE *custom = *(BYTE **)(strip + 256);
     if (!custom || !readable(custom, 180))
         return;
-    *((BYTE *)custom + 20) = 0;
+    ((RrSceneVisual *)custom)->visible = 0;
     BYTE *vertices = *(BYTE **)(custom + 156), *triangles = *(BYTE **)(custom + 168);
     *(BYTE **)(custom + 156) = NULL;
     *(BYTE **)(custom + 160) = NULL;
@@ -462,8 +464,8 @@ static void race_culling_prewarm(BYTE *base) {
     }
     race_occluder_clear();
 
-    float total = *((float *)((BYTE *)tracker + 116)),
-          position = *((float *)((BYTE *)tracker + 120));
+    float total = ((const RrTrackTracker *)tracker)->track_length,
+          position = ((const RrTrackTracker *)tracker)->distance;
     float current = total > 0.01f ? position / total : 0.0f;
     if (!(current >= 0.0f && current <= 1.0f))
         current = 0.0f;
@@ -575,12 +577,12 @@ static void race_culling_prewarm(BYTE *base) {
                 log_line(detail);
             }
             if (capture_custom && readable(capture_custom, 180))
-                *((BYTE *)capture_custom + 20) = 0;
+                ((RrSceneVisual *)capture_custom)->visible = 0;
             for (int off = 268; off <= 300; off += 32) {
                 for (int i = 0; i < 8; i++) {
                     void *visual = *(void **)(capture + off + i * 4);
                     if (visual && readable(visual, 132))
-                        *((BYTE *)visual + 20) = 0;
+                        ((RrSceneVisual *)visual)->visible = 0;
                 }
             }
             char detail[180];

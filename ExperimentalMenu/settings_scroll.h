@@ -65,12 +65,13 @@ static void move_item(void *item, float x, float y) {
 static void row_visible(void *item, BOOL visible, DWORD mask) {
     if (!item)
         return;
-    if (!!(*((BYTE *)item + 372) & 1) != !!visible)
+    RrUiItem *it = (RrUiItem *)item;
+    if (!!(it->flags & 1U) != !!visible)
         show_item(item, (BYTE)visible);
     DWORD wanted = visible && !menu_overlay_active() ? mask : 0;
-    if (*(DWORD *)((BYTE *)item + 76) != wanted) {
+    if (it->input_mask != wanted) {
         enable_input(item, wanted != 0);
-        *(DWORD *)((BYTE *)item + 76) = wanted;
+        it->input_mask = wanted;
     }
 }
 static void *scroll_sprite(void *parent, BOOL screen, int sprite, float x, float y, int origin) {
@@ -118,10 +119,10 @@ static void layout_scroll(void *menu) {
     if (!scroll_ready)
         return;
     BOOL active =
-        server_page || (((int *)menu)[62] == 0 && *((BYTE *)((void **)menu)[67] + 372) & 1);
+        server_page || (((int *)menu)[62] == 0 && (((const RrUiItem *)((void **)menu)[67])->flags & 1U));
     if (((int *)menu)[102] != 0)
         active = FALSE;
-    DWORD list_mask = *(DWORD *)((BYTE *)((void **)menu)[46] + 40);
+    DWORD list_mask = ((const RrUiMenu *)menu)->screen->input_mask;
     int count = view_count(),
         first = clamp_index(view_first(), 0, count > visible_rows ? count - visible_rows : 0);
     if (server_page)
@@ -247,7 +248,8 @@ static void scroll_to(void *menu, int first, BOOL select_edge) {
 }
 static BOOL active_list(void *menu) {
     return scroll_ready && !menu_overlay_active() && ((int *)menu)[102] == 0 &&
-           (server_page || (((int *)menu)[62] == 0 && (*((BYTE *)((void **)menu)[67] + 372) & 1)));
+           (server_page ||
+            (((int *)menu)[62] == 0 && (((const RrUiItem *)((void **)menu)[67])->flags & 1U)));
 }
 static void __thiscall server_scroll_direction(void *row, DWORD key, unsigned device) {
     if (server_native_navigation && server_page && page_owner && active_list(page_owner) &&
@@ -415,7 +417,7 @@ static void reconcile_list_input(void *menu) {
     /* gaMenu.enter sets the screen mask recursively after initScreens. It can
      * reenable offscreen children and decorations. Reconcile without resetting
      * live press/release latches on unchanged visible rows. */
-    DWORD mask = *(DWORD *)((BYTE *)((void **)menu)[46] + 40);
+    DWORD mask = ((const RrUiMenu *)menu)->screen->input_mask;
     if (!mask)
         return; /* Preserve the game's disabled-screen/transition gate. */
     for (int i = 0; i < root_count; i++) {

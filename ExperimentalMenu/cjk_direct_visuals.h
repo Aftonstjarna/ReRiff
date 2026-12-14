@@ -108,7 +108,7 @@ static void cjk_direct_layout(void *font, void **frame) {
     if (!pair) {
         if (!readable(font, 0x70) || !cjk_font_count || cjk_pair_count == CJK_PAIR_LIMIT)
             return;
-        BYTE *fallback = *(BYTE **)((BYTE *)font + 0x68);
+        BYTE *fallback = (BYTE *)((const RrFont *)font)->alternate;
         BOOL owned = FALSE;
         for (unsigned i = 0; i < cjk_font_count; i++)
             if (cjk_fonts[i].font == fallback)

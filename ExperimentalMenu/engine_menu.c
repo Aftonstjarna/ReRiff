@@ -424,16 +424,18 @@ static void *item_text(void *menu, int id) {
 static void keep_servers_available(void *menu) {
     if (!server_page || page_owner != menu)
         return;
-    DWORD mask = *(DWORD *)((BYTE *)((void **)menu)[46] + 40);
+    DWORD mask = ((const RrUiMenu *)menu)->screen->input_mask;
     if (!mask)
         return;
     for (int id = 1; id <= SERVER_ACTION_MAX; id++) {
         void *row = server_rows[id];
         /* Never clear a live mouse/controller interaction latch each frame. */
-        if (readable(row, 404) && (*((BYTE *)row + 372) & 1) &&
-            *(DWORD *)((BYTE *)row + 76) != mask) {
-            enable_input(row, TRUE);
-            *(DWORD *)((BYTE *)row + 76) = mask;
+        if (readable(row, 404)) {
+            RrUiItem *it = (RrUiItem *)row;
+            if ((it->flags & 1U) && it->input_mask != mask) {
+                enable_input(row, TRUE);
+                it->input_mask = mask;
+            }
         }
     }
 }
@@ -768,13 +770,13 @@ static void __thiscall hook_input(void *menu, int selection) {
     if (!server_page || page_owner != menu) {
         if (selection != SERVERS_ID || page_owner != menu || !server_rows[0] ||
             ((int *)menu)[62] != 0 || ((int *)menu)[102] != 0 ||
-            !(*((BYTE *)server_rows[0] + 372) & 1)) {
+            !(((const RrUiItem *)server_rows[0])->flags & 1U)) {
             original_input(menu, selection);
             return;
         }
         void *group = ((void **)menu)[67], *audio = ((void **)menu)[83];
-        settings_visible = readable(group, 404) ? *((BYTE *)group + 372) & 1 : 0;
-        audio_visible = readable(audio, 404) ? *((BYTE *)audio + 372) & 1 : 0;
+        settings_visible = readable(group, 404) ? ((const RrUiItem *)group)->flags & 1U : 0;
+        audio_visible = readable(audio, 404) ? ((const RrUiItem *)audio)->flags & 1U : 0;
         show_item(group, FALSE);
         show_item(audio, FALSE);
         load_settings();

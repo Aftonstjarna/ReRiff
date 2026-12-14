@@ -93,7 +93,7 @@ static void race_culling_strips(BYTE *base) {
                         continue;
                     race_building_blocks++;
                     void *visual = *((void **)((BYTE *)vis + index * 4));
-                    if (visual && readable(visual, 132) && *((BYTE *)visual + 20) == 1)
+                    if (visual && readable(visual, 132) && ((const RrSceneVisual *)visual)->visible == 1)
                         race_building_visible++;
                 }
             }
@@ -134,7 +134,7 @@ static void race_culling_strips(BYTE *base) {
                     mesh_v = (unsigned)((ve - vb) / 40);
                 if (tb && te && te >= tb)
                     mesh_t = (unsigned)((te - tb) / 12);
-                mesh_visible = *((BYTE *)custom + 20);
+                mesh_visible = ((const RrSceneVisual *)custom)->visible;
             }
             char detail[200];
             snprintf(detail, sizeof(detail),
@@ -180,15 +180,16 @@ static void race_culling_strips(BYTE *base) {
             if (!readable(visual, 132))
                 continue;
             race_culling_strip_block_count++;
-            float *visual_pos = (float *)((BYTE *)visual + 76);
+            RrSceneVisual *sv = (RrSceneVisual *)visual;
+            float *visual_pos = sv->position;
             BOOL building_visual = type == 8 || type == 9 || type == 13;
             BOOL structure_visual = type == 11 || type == 12;
             BOOL hide = FALSE;
             if (building_visual || structure_visual) {
-                float pad = *((BYTE *)visual + 20) == 0 ? 1.5f : 0.0f;
+                float pad = sv->visible == 0 ? 1.5f : 0.0f;
                 hide = race_occluder_visual_hit(base, visual, pad);
             } else if (race_occluder_foreign(strip, progress)) {
-                float pad = *((BYTE *)visual + 20) == 0 ? 3.0f : 0.0f;
+                float pad = sv->visible == 0 ? 3.0f : 0.0f;
                 hide = race_occluder_track_hit(visual_pos, 2.0f, pad, 40.0f);
             }
             BOOL held = race_occluder_held(visual, race_culling_frames);
@@ -199,7 +200,7 @@ static void race_culling_strips(BYTE *base) {
                 continue;
             }
             if (race_culling_trace && (race_culling_frames % 120) == 0 &&
-                race_occluder_diag_count < 5 && *((BYTE *)visual + 20) == 1 &&
+                race_occluder_diag_count < 5 && sv->visible == 1 &&
                 (race_occluder_track_hit(visual_pos, 30.0f, 0.0f, 200.0f) ||
                  race_occluder_screen_hit(visual_pos, 0.2f))) {
                 char candidate[220];
@@ -209,14 +210,11 @@ static void race_culling_strips(BYTE *base) {
                 log_line(candidate);
                 race_occluder_diag_count++;
             }
-            if (*((BYTE *)visual + 20) == 1) {
-                *((DWORD *)((BYTE *)visual + 128)) = 0x0FFF;
-                *((BYTE *)visual + 137) &= (BYTE)~1;
+            if (sv->visible == 1) {
+                race_visual_unclip(visual);
                 continue;
             }
-            *((DWORD *)((BYTE *)visual + 128)) = 0x0FFF;
-            *((BYTE *)visual + 137) &= (BYTE)~1;
-            *((BYTE *)visual + 20) = 1;
+            race_visual_show(visual);
             race_culling_visual(visual, 1);
             race_culling_strip_forced++;
         }

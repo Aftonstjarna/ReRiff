@@ -42,8 +42,25 @@ static inline void ui_item_set_confirm_mask(void *item, int mask) {
 static inline DWORD ui_item_input_mask(const void *item) {
     return ((const RrUiItem *)item)->input_mask;
 }
+static inline void ui_item_set_input_mask(void *item, DWORD mask) {
+    ((RrUiItem *)item)->input_mask = mask;
+}
 static inline BYTE ui_item_flags(const void *item) {
     return (BYTE)(((const RrUiItem *)item)->flags);
+}
+static inline BOOL ui_item_visible(const void *item) {
+    return (((const RrUiItem *)item)->flags & 1U) != 0;
+}
+static inline void ui_item_set_flag(void *item, uint32_t bit) {
+    ((RrUiItem *)item)->flags |= bit;
+}
+static inline void ui_item_children(const void *item, void ***begin, void ***end) {
+    const RrUiItem *it = (const RrUiItem *)item;
+    *begin = it->children_begin;
+    *end = it->children_end;
+}
+static inline void *ui_item_nav_ptr(void *item) {
+    return &((RrUiItem *)item)->nav_enabled;
 }
 static inline void ui_item_set_nav(void *item, int up, int down, int left, int right) {
     RrUiItem *it = (RrUiItem *)item;
@@ -69,6 +86,15 @@ static inline int ui_menu_focus_id(const void *menu) {
 }
 static inline void *ui_menu_screen(const void *menu) {
     return ((const RrUiMenu *)menu)->screen;
+}
+static inline DWORD ui_screen_input_mask(const void *screen) {
+    return ((const RrUiScreen *)screen)->input_mask;
+}
+static inline void *ui_screen_focused_item(const void *screen) {
+    return ((const RrUiScreen *)screen)->focused_item;
+}
+static inline void *ui_screen_root_item(const void *screen) {
+    return ((const RrUiScreen *)screen)->root_item;
 }
 static inline DWORD ui_menu_screen_mask(const void *menu) {
     return ((const RrUiMenu *)menu)->screen->input_mask;

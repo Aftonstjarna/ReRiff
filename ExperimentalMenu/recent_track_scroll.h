@@ -45,10 +45,10 @@ static DWORD(WINAPI *recent_scroll_clock)(void) = GetTickCount;
 static void *recent_scroll_focus(void *menu) {
     if (!readable(menu, 1284))
         return NULL;
-    void *screen = ((void **)menu)[46];
-    if (!readable(screen, 44) || !*(DWORD *)((BYTE *)screen + 40))
+    void *screen = ui_menu_screen(menu);
+    if (!readable(screen, 44) || !ui_screen_input_mask(screen))
         return NULL;
-    return *(void **)((BYTE *)screen + 20);
+    return ui_screen_focused_item(screen);
 }
 static void recent_scroll_trace(int reason) {
     static int previous = -1;
@@ -100,7 +100,7 @@ static void recent_scroll_after(void *menu, void *before) {
     for (; index < count; index++)
         if (((void **)rows)[index] == focus)
             break;
-    if (index == count || !*(DWORD *)((BYTE *)focus + 76)) {
+    if (index == count || !ui_item_input_mask(focus)) {
         recent_scroll_trace(3);
         recent_repeat_reset();
         return;
@@ -119,7 +119,7 @@ static void recent_scroll_after(void *menu, void *before) {
     if (!readable(target, 404) || !readable(table, 29 * sizeof(void *)) || !table[28])
         return;
     /* tickInput enables the adjacent native row before gaMenu dispatches input. */
-    *((BYTE *)target + 372) |= 4;
+    ui_item_set_flag(target, 4);
     ((DirectionFn)table[28])(focus, direction < 0 ? 64 : 128, 0);
     static unsigned traced;
     if (traced++ < 16) {

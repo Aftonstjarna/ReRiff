@@ -34,7 +34,7 @@ HARDWARE_OR_MANUAL_TESTS = {
     "ExperimentalMenu/test_mods_vfs.c",
     "ExperimentalMenu/test_native_archive.c",
     "ExperimentalMenu/test_restart_game.c",
-    "ExperimentalMenu/test_sign_strips.c",
+    "ExperimentalMenu/test_sign_strips.c",  # race_culling_sign_tick disabled for now
     "ExperimentalMenu/test_text_entry_native.c",
     "ExperimentalMenu/test_unicode_trace.c",
     "NativeLauncher/test_controls.c",

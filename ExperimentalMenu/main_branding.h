@@ -74,7 +74,8 @@ static void center_main_rows(void *menu) {
         void *row = ((void **)menu)[62 + i];
         if (!readable(row, 404))
             continue;
-        void **begin = *(void ***)((BYTE *)row + 376), **end = *(void ***)((BYTE *)row + 380);
+        void **begin, **end;
+        ui_item_children(row, &begin, &end);
         if ((uintptr_t)end < (uintptr_t)begin ||
             (uintptr_t)end - (uintptr_t)begin > 16 * sizeof(void *) ||
             !readable(begin, (uintptr_t)end - (uintptr_t)begin))
@@ -133,7 +134,7 @@ static void position_watermark(void *menu) {
     float target_height = half_gap * (2.0f / 3.0f), scale = target_height / height;
     scale_item(watermark, scale, scale);
     move_item(watermark, resolution[0] - 24 * sx, resolution[1] - 24 * sy - target_height);
-    if (*(DWORD *)((BYTE *)watermark + 76))
+    if (ui_item_input_mask(watermark))
         enable_input(watermark, FALSE);
 }
 static void deliver_update_notice(void) {

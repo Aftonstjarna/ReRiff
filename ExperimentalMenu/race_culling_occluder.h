@@ -261,7 +261,7 @@ static BOOL race_occluder_model_extents(BYTE *base, void *visual, float *size_ou
                                         float *center_out) {
     if (!base || !visual || !readable(visual, 88))
         return FALSE;
-    DWORD token = *(DWORD *)((BYTE *)visual + 36);
+    DWORD token = ((const RrSceneVisual *)visual)->model_token;
     if (!token)
         return FALSE;
     for (unsigned i = 0; i < race_model_extent_count; i++) {
@@ -285,7 +285,8 @@ static BOOL race_occluder_model_extents(BYTE *base, void *visual, float *size_ou
     if (!query)
         return FALSE;
     float size[3] = {0, 0, 0}, center[3] = {0, 0, 0};
-    BOOL ok = query(gfx, (BYTE *)visual + 36, size, center, 1) != 0 && isfinite(size[0]) &&
+    BOOL ok = query(gfx, &((RrSceneVisual *)visual)->model_token, size, center, 1) != 0 &&
+              isfinite(size[0]) &&
               isfinite(size[1]) && isfinite(size[2]) && isfinite(center[0]) &&
               isfinite(center[1]) && isfinite(center[2]) && size[0] > 0.05f && size[0] < 2000.0f &&
               size[1] > 0.05f && size[1] < 2000.0f && size[2] > 0.05f && size[2] < 2000.0f;
@@ -391,8 +392,8 @@ static BOOL race_occluder_visual_hit(BYTE *base, void *visual, float pad) {
         return FALSE;
     float size[3], center[3];
     if (race_occluder_model_extents(base, visual, size, center))
-        return race_occluder_obb_hit((const float *)((BYTE *)visual + 40), size, center, pad);
-    float *pos = (float *)((BYTE *)visual + 76);
+        return race_occluder_obb_hit(((const RrSceneVisual *)visual)->matrix, size, center, pad);
+    float *pos = ((RrSceneVisual *)visual)->position;
     return race_occluder_track_hit(pos, 3.0f, pad, 60.0f);
 }
 static __attribute__((unused)) BOOL race_occluder_structure_hit(const float *pos, float pad) {
@@ -406,7 +407,7 @@ static void race_occluder_build_camera(BYTE *base) {
     void *camera = race_photo_final_camera(base, NULL);
     if (!camera || !readable(camera, 116))
         return;
-    float *m = (float *)((BYTE *)camera + 68);
+    float *m = ((RrRenderCamera *)camera)->view_matrix;
     for (int i = 0; i < 3; i++) {
         race_occluder_camera_right[i] = m[i];
         race_occluder_camera_fwd[i] = m[6 + i];
@@ -430,7 +431,7 @@ static void race_occluder_build_camera(BYTE *base) {
     race_occluder_camera_pos[0] = m[9];
     race_occluder_camera_pos[1] = m[10];
     race_occluder_camera_pos[2] = m[11];
-    float fov = *((float *)((BYTE *)camera + 48));
+    float fov = ((const RrRenderCamera *)camera)->fov;
     if (fov >= 20.0f && fov <= 120.0f)
         race_occluder_camera_fov = fov;
     race_occluder_camera_valid = TRUE;
@@ -663,8 +664,7 @@ static float race_occluder_bbox_distance(const RaceRoadChunk *chunk) {
 static void race_culling_hide_visual(void *visual, BOOL building) {
     if (!visual || !readable(visual, 132))
         return;
-    *((BYTE *)visual + 20) = 0;
-    *((DWORD *)((BYTE *)visual + 128)) = 0;
+    race_visual_hide(visual);
     if (race_culling_visual)
         race_culling_visual(visual, 0);
     if (building)
@@ -689,7 +689,7 @@ static void race_culling_building_occluders(BYTE *base, BYTE *strip) {
         void *visual = *((void **)((BYTE *)visuals + index * 4));
         if (!visual || !readable(visual, 132))
             continue;
-        float pad = *((BYTE *)visual + 20) == 0 ? 1.5f : 0.0f;
+        float pad = ((const RrSceneVisual *)visual)->visible == 0 ? 1.5f : 0.0f;
         BOOL hit = race_occluder_visual_hit(base, visual, pad);
         BOOL held = race_occluder_held(visual, race_culling_frames);
         if (hit)

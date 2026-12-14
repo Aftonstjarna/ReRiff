@@ -83,7 +83,7 @@ static void ui_slider_create(void *menu, float x, float y, float right, float ga
             } else if (i == 2)
                 scale_item(item, ((float *)menu)[14], ((float *)menu)[15]);
             ((int *)item)[1]++;
-            add_screen(((void **)menu)[46], item);
+            add_screen(ui_menu_screen(menu), item);
         }
     ui_slider_art();
 }
@@ -91,8 +91,8 @@ static void ui_slider_tick(void *menu) {
     if (!ui_slider_label || !ui_font_setup || !readable(input_manager, 4) ||
         !readable(*input_manager, 4))
         return;
-    if (((int *)menu)[102] != 0 || !(*((BYTE *)ui_slider_label + 372) & 1) ||
-        !*(DWORD *)((BYTE *)ui_slider_label + 76)) {
+    if (((int *)menu)[102] != 0 || !ui_item_visible(ui_slider_label) ||
+        !ui_item_input_mask(ui_slider_label)) {
         ui_slider_dragging = FALSE;
         return;
     }
@@ -102,7 +102,7 @@ static void ui_slider_tick(void *menu) {
         return;
     void **table = *(void ***)device;
     int step = ui_scale_step(ui_slider_pending);
-    if (((int *)menu)[11] == UI_SCALE_CONTROL_ID) {
+    if (ui_menu_focus_id(menu) == UI_SCALE_CONTROL_ID) {
         DWORD repeat = ((DWORD(__thiscall *)(void *))table[7])(device);
         if (((BYTE(__thiscall *)(void *, DWORD))table[1])(device, 256) || (repeat & 256))
             step--;
@@ -115,7 +115,7 @@ static void ui_slider_tick(void *menu) {
         float point[2];
         ((PointerPositionFn)table[11])(device, point);
         if (down && !ui_slider_dragging) {
-            float half = ((float *)ui_slider_label)[13] * 0.5f;
+            float half = ui_item_height(ui_slider_label) * 0.5f;
             if (point[0] >= ui_slider_left && point[0] <= ui_slider_left + ui_slider_width &&
                 point[1] >= ui_slider_y - half && point[1] <= ui_slider_y + half) {
                 ui_slider_dragging = TRUE;
