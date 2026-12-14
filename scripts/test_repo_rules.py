@@ -139,19 +139,20 @@ class RepoRulesTests(unittest.TestCase):
         _write(self.root, "README.md", "[License](LICENSE)\n")
         _write(self.root, "LICENSE", "MIT\n")
         self.assertEqual(rules.check_markdown_links(self.root), [])
-        _write(self.root, "AGENTS.md", "See `" + "/" + "home/alice/work`\n")
+        _write(self.root, "RELEASE-NOTES.md", "See `" + "/" + "home/alice/work`\n")
         self.assertTrue(rules.check_no_personal_paths(self.root))
         _write(self.root, "README.md", "[Missing](NOPE.md)\n")
         self.assertTrue(rules.check_markdown_links(self.root))
 
     def test_no_stray_markdown(self) -> None:
-        _write(self.root, "AGENTS.md", "# Guide\n")
         _write(self.root, "README.md", "# ReRiff\n")
         self.assertEqual(rules.check_no_stray_markdown(self.root), [])
         _write(self.root, "STATUS-handoff.md", "# Handoff\n")
+        _write(self.root, "AGENTS.md", "# Guide\n")
         errs = rules.check_no_stray_markdown(self.root)
-        self.assertEqual(len(errs), 1)
-        self.assertIn("STATUS-handoff.md", errs[0])
+        self.assertEqual(len(errs), 2)
+        self.assertTrue(any("STATUS-handoff.md" in e for e in errs))
+        self.assertTrue(any("AGENTS.md" in e for e in errs))
 
 
 if __name__ == "__main__":

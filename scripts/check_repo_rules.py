@@ -55,7 +55,6 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#?\s]+)(?:#[^)\s]*)?\)")
 
 ALLOWED_MARKDOWN_FILES = {
-    "AGENTS.md",
     "README.md",
     "RELEASE-NOTES.md",
     "MODLOG.md",
