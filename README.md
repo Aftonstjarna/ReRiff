@@ -8,7 +8,9 @@ leaderboards, ghosts and asset mods.
 · [Get help](https://github.com/Aftonstjarna/ReRiff/issues)
 
 > **Stable `1.4.9`** is the default download. The latest **Beta
-> `1.5.0-beta.10`** is opt-in from the launcher's **Updates…** window.
+> `1.5.0-beta.12`** is opt-in from the launcher's **Updates…** window.
+
+> **AI Disclosure:** Parts of ReRiff's code, tooling, and documentation were developed with AI coding assistance and reviewed by the maintainer.
 
 ## Features
 
@@ -33,8 +35,9 @@ leaderboards, ghosts and asset mods.
 
 ### Graphics, camera & photo mode
 
-- Resolution, fullscreen, antialiasing and UI scale (25–100%) in the launcher
-  and the in-game Graphics menu.
+- Resolution, fullscreen, antialiasing, **Framerate** limiter (`Refresh rate`,
+  `60`–`240 FPS`, `Unlocked`, or custom cap *(Beta)*), and UI scale (25–100%)
+  in the launcher and the in-game Graphics menu.
 - Free-look chase camera (**R3**), photo mode (**L3+R3** / **F9**), quick
   full-HUD/DOF/Bloom toggles (**Select/View**, **L3+A** / **F10**, **L3+X** /
   **F11**) and a visual retention slider (**0–10**) *(Beta)*.
@@ -55,6 +58,8 @@ leaderboards, ghosts and asset mods.
 
 - Folder-based mod loader (`mods/<name>/`, loose `assets/`, and `mods/.disabled`
   to turn mods off). See [how the mod loader works](https://github.com/Aftonstjarna/ReRiff/wiki/Mod-loader).
+- Launcher **Mods** tab to enable, disable, delete, and pre-compose mods before
+  launching the game *(Beta)*.
 - Automatic add-on custom car slots with missing-car fallbacks and unlock rules.
 - Multi-livery merging per car with per-car paint names *(Beta)*.
 
