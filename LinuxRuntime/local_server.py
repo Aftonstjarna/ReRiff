@@ -242,12 +242,15 @@ class LocalServer:
                 response.read()
         # pidfd ties the signal to this exact process, avoiding PID reuse.
         elif hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'):
-            fd = os.pidfd_open(record['pid'])
             try:
-                if self.owned(record):
-                    signal.pidfd_send_signal(fd, signal.SIGTERM)
-            finally:
-                os.close(fd)
+                fd = os.pidfd_open(record['pid'])
+                try:
+                    if self.owned(record):
+                        signal.pidfd_send_signal(fd, signal.SIGTERM)
+                finally:
+                    os.close(fd)
+            except ProcessLookupError:
+                return 'Local server already stopped.'
         elif self.owned(record):
             try:
                 os.kill(record['pid'], signal.SIGTERM)
@@ -296,7 +299,7 @@ def main():
                     outcome['state'] = 'stopped'
             except (OSError, ValueError):
                 pass
-        outcome['message'] = str(error).replace('\n', ' ')
+        outcome['message'] = str(error).replace('\n', ' ').replace('\r', ' ')
         try:
             if not logging_enabled(args.root.resolve()):raise OSError('Logging disabled')
             logs = args.root.resolve().parent/'logs'

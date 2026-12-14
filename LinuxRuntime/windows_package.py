@@ -5,7 +5,11 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import unicodedata
 import zipfile
+
+
+MAX_EXTRACTED_BYTES = 256 * 1024 * 1024
 
 
 def install(server, source):
@@ -23,7 +27,7 @@ def install(server, source):
     old_config = server.config_path.read_bytes() if server.config_path.exists() else None
     moved = False
     try:
-        total, names = 0, set()
+        total, names = 0, {}
         with zipfile.ZipFile(source) as bundle:
             if len(bundle.infolist()) > 10000:
                 raise ValueError('Local server archive has too many entries.')
@@ -37,27 +41,30 @@ def install(server, source):
                 # with Windows aliases rejected before writing any file.
                 if (relative.is_absolute() or '..' in relative.parts or '\\' in raw_name
                         or ':' in raw_name or key in names or not relative.parts
+                        or any(unicodedata.category(char) == 'Cc' or char in '<>"|?*' for char in raw_name)
                         or stat.S_IFMT(info.external_attr >> 16) == stat.S_IFLNK
                         or any(part.endswith((' ', '.')) or part.split('.')[0].upper() in
                                {'CON','PRN','AUX','NUL',*[f'COM{i}' for i in range(1,10)],*[f'LPT{i}' for i in range(1,10)]}
                                for part in relative.parts)):
                     raise ValueError('Unsafe local server archive path.')
-                names.add(key);total += info.file_size
-                if total > 256*1024*1024:
+                parts = key.split('/')
+                if any(names.get('/'.join(parts[:i])) == 'file' for i in range(1, len(parts))) or (not info.is_dir() and any(name.startswith(key + '/') for name in names)):
+                    raise ValueError('Unsafe local server archive path collision.')
+                names[key] = 'directory' if info.is_dir() else 'file'
+                if total + info.file_size > MAX_EXTRACTED_BYTES:
                     raise ValueError('Local server archive is too large.')
                 output = stage.joinpath(*relative.parts)
                 if info.is_dir():
                     output.mkdir(parents=True, exist_ok=True)
                 else:
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    actual = 0
                     with bundle.open(info) as source, output.open('wb') as destination:
                         while True:
                             chunk = source.read(64*1024)
                             if not chunk:
                                 break
-                            actual += len(chunk)
-                            if actual > 256*1024*1024:
+                            total += len(chunk)
+                            if total > MAX_EXTRACTED_BYTES:
                                 raise ValueError('Local server archive is too large.')
                             destination.write(chunk)
         for required in ('entry.py', 'local_server.py', 'serve.py', 'host_process.py', 'server/riffapi-local.py',
