@@ -65,16 +65,26 @@ static const WCHAR *log_categories[]={L"launcher",L"connections",L"game",L"text"
 static const WCHAR *log_labels[]={L"Launcher",L"Connections, network and news",L"Menus, progression and saves",L"Unicode and song metadata",L"Font installation",L"Local server and helper",L"Updates",L"Installer",L"Python setup"};
 #define LOG_CATEGORY_COUNT (sizeof(log_categories)/sizeof(log_categories[0]))
 static HWND log_checkboxes[LOG_CATEGORY_COUNT];
-static HWND diagnostic_controls[32];static unsigned diagnostic_count;static BOOL creating_diagnostics;
-static HWND server_page_controls[40],language_page_controls[16];
-static unsigned server_page_count,language_page_count;
-static HWND graphics_controls[32];static unsigned graphics_count;static BOOL creating_graphics;
-static HWND controls_page_controls[CONTROLS_PART_COUNT][64];static unsigned controls_page_count[CONTROLS_PART_COUNT];static int controls_part=CONTROLS_HOTKEYS;static BOOL creating_controls;
-static BOOL creating_languages,changing_language,creating_lastfm,creating_listenbrainz,creating_libre;
-static HWND libre_controls_group[16];static unsigned libre_count;
-static HWND listenbrainz_controls[16];static unsigned listenbrainz_count;
-static HWND lastfm_controls[24];static unsigned lastfm_count;
-static HWND mods_page_controls[16];static unsigned mods_page_count;static BOOL creating_mods;
+typedef enum {
+    GROUP_SHARED,
+    GROUP_SERVERS,
+    GROUP_GRAPHICS,
+    GROUP_CONTROLS_CONTROLLER,
+    GROUP_CONTROLS_KEYBOARD,
+    GROUP_CONTROLS_HOTKEYS,
+    GROUP_MODS,
+    GROUP_LANGUAGES,
+    GROUP_SCROBBLING_LASTFM,
+    GROUP_SCROBBLING_LISTENBRAINZ,
+    GROUP_SCROBBLING_LIBRE,
+    GROUP_DIAGNOSTICS,
+    GROUP_COUNT
+} LauncherGroup;
+#define PAGE_GROUP_CAP 64
+static HWND page_controls[GROUP_COUNT][PAGE_GROUP_CAP];
+static unsigned page_control_count[GROUP_COUNT];
+static LauncherGroup creating_group = GROUP_SERVERS;
+static BOOL changing_language;
 static unsigned control_overflow_count;
 static void language_controls(void);
 
@@ -410,8 +420,32 @@ static void register_page_control(HWND *list,unsigned *count,unsigned capacity,H
     else control_overflow_count++;
 }
 
+static int group_y_offset(LauncherGroup g) {
+    if (g >= GROUP_SCROBBLING_LASTFM && g <= GROUP_SCROBBLING_LIBRE) return 34 + 24;
+    if (g >= GROUP_CONTROLS_CONTROLLER && g <= GROUP_CONTROLS_HOTKEYS) return 34 + 18;
+    return 34;
+}
+
+static LauncherGroup active_launcher_group(int page, int cpart, int scrobble_tab) {
+    if (page == PAGE_GRAPHICS) return GROUP_GRAPHICS;
+    if (page == PAGE_CONTROLS) {
+        if (cpart == CONTROLS_CONTROLLER) return GROUP_CONTROLS_CONTROLLER;
+        if (cpart == CONTROLS_KEYBOARD) return GROUP_CONTROLS_KEYBOARD;
+        return GROUP_CONTROLS_HOTKEYS;
+    }
+    if (page == PAGE_MODS) return GROUP_MODS;
+    if (page == PAGE_LANGUAGES) return GROUP_LANGUAGES;
+    if (page == PAGE_SCROBBLING) {
+        if (scrobble_tab == 1) return GROUP_SCROBBLING_LISTENBRAINZ;
+        if (scrobble_tab == 2) return GROUP_SCROBBLING_LIBRE;
+        return GROUP_SCROBBLING_LASTFM;
+    }
+    if (page == PAGE_DIAGNOSTICS) return GROUP_DIAGNOSTICS;
+    return GROUP_SERVERS;
+}
+
 static HWND control(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,int w,int h,int id) {
-    HWND handle=CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y+34+((creating_lastfm||creating_listenbrainz||creating_libre)?24:0)+(creating_controls?18:0),w,h,window,(HMENU)(INT_PTR)id,GetModuleHandleW(NULL),NULL);
+    HWND handle=CreateWindowExW(0,cls,text,WS_CHILD|WS_VISIBLE|style,x,y+group_y_offset(creating_group),w,h,window,(HMENU)(INT_PTR)id,GetModuleHandleW(NULL),NULL);
     /* Use the standard edit border under Wine. Its themed focus decoration
      * can remain visible above unrelated windows after the launcher loses focus.
      * Keep the native EDIT control, keyboard focus and text handling. */
@@ -424,7 +458,7 @@ static HWND control(const WCHAR *cls,const WCHAR *text,DWORD style,int x,int y,i
             FreeLibrary(theme);
         }
     }
-    if(handle){if(creating_graphics)register_page_control(graphics_controls,&graphics_count,ARRAY_CAP(graphics_controls),handle);else if(creating_controls)register_page_control(controls_page_controls[controls_part],&controls_page_count[controls_part],ARRAY_CAP(controls_page_controls[controls_part]),handle);else if(creating_libre)register_page_control(libre_controls_group,&libre_count,ARRAY_CAP(libre_controls_group),handle);else if(creating_listenbrainz)register_page_control(listenbrainz_controls,&listenbrainz_count,ARRAY_CAP(listenbrainz_controls),handle);else if(creating_lastfm)register_page_control(lastfm_controls,&lastfm_count,ARRAY_CAP(lastfm_controls),handle);else if(creating_diagnostics)register_page_control(diagnostic_controls,&diagnostic_count,ARRAY_CAP(diagnostic_controls),handle);else if(creating_languages)register_page_control(language_page_controls,&language_page_count,ARRAY_CAP(language_page_controls),handle);else if(creating_mods)register_page_control(mods_page_controls,&mods_page_count,ARRAY_CAP(mods_page_controls),handle);else register_page_control(server_page_controls,&server_page_count,ARRAY_CAP(server_page_controls),handle);}
+    if(handle)register_page_control(page_controls[creating_group],&page_control_count[creating_group],PAGE_GROUP_CAP,handle);
     SendMessageW(handle,WM_SETFONT,(WPARAM)font,TRUE);return handle;
 }
 
@@ -597,9 +631,7 @@ static void select_launcher_page(void){
     BOOL reload_controls=controls&&previous_page!=PAGE_CONTROLS;
     BOOL reload_mods=page==PAGE_MODS&&previous_page!=PAGE_MODS;
     previous_page=page;
-    BOOL lastfm=page==PAGE_SCROBBLING&&SendMessageW(scrobbling_tabs,TCM_GETCURSEL,0,0)==0;
-    BOOL listenbrainz=page==PAGE_SCROBBLING&&SendMessageW(scrobbling_tabs,TCM_GETCURSEL,0,0)==1;
-    BOOL libre=page==PAGE_SCROBBLING&&SendMessageW(scrobbling_tabs,TCM_GETCURSEL,0,0)==2;
+    int scrobble_tab=(int)SendMessageW(scrobbling_tabs,TCM_GETCURSEL,0,0);
     ShowWindow(scrobbling_tabs,page==PAGE_SCROBBLING?SW_SHOW:SW_HIDE);
     ShowWindow(controls_tabs,controls?SW_SHOW:SW_HIDE);
     int cpart=controls?(int)SendMessageW(controls_tabs,TCM_GETCURSEL,0,0):CONTROLS_HOTKEYS;
@@ -607,18 +639,11 @@ static void select_launcher_page(void){
     if(!controls||cpart!=CONTROLS_CONTROLLER)controls_leave();
     else controls_key_capture_cancel();
     SendMessageW(checkbox_tooltips,TTM_POP,0,0);
-    for(unsigned i=0;i<server_page_count;i++){
-        HWND item=server_page_controls[i];
-        if(item!=status&&item!=play_button&&item!=close_checkbox&&item!=update_button&&item!=experimental_checkbox&&item!=launcher_progress&&item!=status_separator&&item!=footer_separator)ShowWindow(item,page!=PAGE_SERVERS?SW_HIDE:SW_SHOW);
+    LauncherGroup active=active_launcher_group(page,cpart,scrobble_tab);
+    for(int g=GROUP_SERVERS;g<GROUP_COUNT;g++){
+        int cmd=(g==(int)active)?SW_SHOW:SW_HIDE;
+        for(unsigned i=0;i<page_control_count[g];i++)ShowWindow(page_controls[g][i],cmd);
     }
-    for(unsigned i=0;i<graphics_count;i++)ShowWindow(graphics_controls[i],page==PAGE_GRAPHICS?SW_SHOW:SW_HIDE);
-    for(int p=0;p<CONTROLS_PART_COUNT;p++)for(unsigned i=0;i<controls_page_count[p];i++)ShowWindow(controls_page_controls[p][i],(controls&&p==cpart)?SW_SHOW:SW_HIDE);
-    for(unsigned i=0;i<language_page_count;i++)ShowWindow(language_page_controls[i],languages?SW_SHOW:SW_HIDE);
-    for(unsigned i=0;i<diagnostic_count;i++)ShowWindow(diagnostic_controls[i],page==PAGE_DIAGNOSTICS?SW_SHOW:SW_HIDE);
-    for(unsigned i=0;i<mods_page_count;i++)ShowWindow(mods_page_controls[i],page==PAGE_MODS?SW_SHOW:SW_HIDE);
-    for(unsigned i=0;i<lastfm_count;i++)ShowWindow(lastfm_controls[i],lastfm?SW_SHOW:SW_HIDE);
-    for(unsigned i=0;i<listenbrainz_count;i++)ShowWindow(listenbrainz_controls[i],listenbrainz?SW_SHOW:SW_HIDE);
-    for(unsigned i=0;i<libre_count;i++)ShowWindow(libre_controls_group[i],libre?SW_SHOW:SW_HIDE);
     if(page==PAGE_SCROBBLING){SetFocus(scrobbling_tabs);return;}
     if(controls&&reload_controls)controls_reload();
     if(page==PAGE_DIAGNOSTICS)controls_trace_reload();
@@ -657,6 +682,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         tab.pszText=L"Last.fm";SendMessageW(scrobbling_tabs,TCM_INSERTITEMW,0,(LPARAM)&tab);
         tab.pszText=L"ListenBrainz";SendMessageW(scrobbling_tabs,TCM_INSERTITEMW,1,(LPARAM)&tab);
         tab.pszText=L"Libre.fm";SendMessageW(scrobbling_tabs,TCM_INSERTITEMW,2,(LPARAM)&tab);
+        creating_group=GROUP_SERVERS;
         control(L"STATIC",L"Riff Racer — Server settings",0,22,18,270,30,0);
         restart_note(L"Restart required",300,24,320);
         control(L"STATIC",L"",SS_ETCHEDHORZ,10,52,630,2,0);
@@ -671,24 +697,27 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         networking_checkbox=control(L"BUTTON",L"Force singleplayer",BS_AUTOCHECKBOX|WS_TABSTOP,22,259,600,28,NETWORKING);
         skip_checkbox=control(L"BUTTON",L"Skip launcher",BS_AUTOCHECKBOX|WS_TABSTOP,22,293,165,28,SKIP_LAUNCHER);
         auto_update_checkbox=control(L"BUTTON",L"Auto-update when skipped",BS_AUTOCHECKBOX|WS_TABSTOP,195,293,425,28,AUTO_UPDATE_SKIP);
+        creating_group=GROUP_SHARED;
         status_separator=control(L"STATIC",L"",SS_ETCHEDHORZ,10,333,630,2,0);
         status=control(L"STATIC",L"Checking server settings...",0,22,347,600,38,0);
         launcher_progress=control(PROGRESS_CLASSW,L"",0,22,389,600,22,0);
         SendMessageW(launcher_progress,PBM_SETRANGE32,0,100);
         progress_sink=hwnd;
         footer_separator=control(L"STATIC",L"",SS_ETCHEDHORZ,10,435,630,2,0);
+        creating_group=GROUP_SERVERS;
         local_server_hint=control(L"STATIC",L"Local server: 127.0.0.1:5144",SS_CENTER|SS_CENTERIMAGE,22,437,600,24,0);
         HWND github_button=control(L"BUTTON",L"ReRiff on GitHub",WS_TABSTOP|BS_BITMAP|BS_CENTER|BS_VCENTER,22,461,120,34,RERIFF_BRAND_CONTROL);
         rr_brand_button(github_button);
         stop_button=control(L"BUTTON",L"Install local server",WS_TABSTOP,152,461,130,34,STOP);
         save_button=control(L"BUTTON",L"Save settings",WS_TABSTOP,292,461,110,34,SAVE);
+        creating_group=GROUP_SHARED;
         close_checkbox=control(L"BUTTON",L"Close launcher",BS_AUTOCHECKBOX|WS_TABSTOP,412,461,120,34,CLOSE_LAUNCHER);
         play_button=control(L"BUTTON",L"Play",WS_TABSTOP|BS_DEFPUSHBUTTON,542,461,80,34,PLAY);
         checkbox_help(close_checkbox,L"Close the launcher when the game starts.");
         update_button=control(L"BUTTON",L"Updates\u2026",WS_TABSTOP,22,505,155,30,UPDATE);
         experimental_checkbox=control(L"BUTTON",L"Experimental releases",BS_AUTOCHECKBOX|WS_TABSTOP,195,505,420,30,EXPERIMENTAL);
         SendMessageW(experimental_checkbox,BM_SETCHECK,installed_experimental?BST_CHECKED:BST_UNCHECKED,0);
-        creating_graphics=TRUE;
+        creating_group=GROUP_GRAPHICS;
         control(L"STATIC",L"Resolution",0,22,26,150,28,0);
         graphics_resolution=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,190,22,370,260,0);
         graphics_choice(graphics_resolution,L"Current game resolution",0);
@@ -736,22 +765,21 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         checkbox_help(graphics_scale,L"UI scale: Automatic or 25–100 in steps of five.");
         checkbox_help(graphics_recent,L"Recent Tracks limit. All tracks keeps the full saved catalogue. Restart required.");
         restart_note(L"Restart required",260,292,360);
-        graphics_reload();creating_graphics=FALSE;
+        graphics_reload();
         controls_tabs=CreateWindowExW(0,WC_TABCONTROLW,L"",WS_CHILD|WS_TABSTOP|WS_CLIPSIBLINGS,22,40,600,28,window,NULL,GetModuleHandleW(NULL),NULL);
         SendMessageW(controls_tabs,WM_SETFONT,(WPARAM)font,TRUE);
         tab.pszText=L"Controller";SendMessageW(controls_tabs,TCM_INSERTITEMW,CONTROLS_CONTROLLER,(LPARAM)&tab);
         tab.pszText=L"Keyboard";SendMessageW(controls_tabs,TCM_INSERTITEMW,CONTROLS_KEYBOARD,(LPARAM)&tab);
         tab.pszText=L"Hotkeys";SendMessageW(controls_tabs,TCM_INSERTITEMW,CONTROLS_HOTKEYS,(LPARAM)&tab);
         SendMessageW(controls_tabs,TCM_SETCURSEL,CONTROLS_CONTROLLER,0);
-        creating_controls=TRUE;controls_create();creating_controls=FALSE;
-        creating_languages=TRUE;
+        controls_create();
+        creating_group=GROUP_LANGUAGES;
         language_checkbox=control(L"BUTTON",L"CJK fonts",BS_AUTOCHECKBOX|WS_TABSTOP,22,26,440,32,CJK_INSTALL);
         language_delete_button=control(L"BUTTON",L"Delete",WS_TABSTOP,470,26,140,32,LANGUAGE_DELETE);
         latin_checkbox=control(L"BUTTON",L"Latin/European fonts",BS_AUTOCHECKBOX|WS_TABSTOP,22,68,440,32,LATIN_INSTALL);
         latin_delete_button=control(L"BUTTON",L"Delete",WS_TABSTOP,470,68,140,32,LATIN_DELETE);
         restart_note(L"Restart required",22,116,590);
-        creating_languages=FALSE;
-        creating_diagnostics=TRUE;
+        creating_group=GROUP_DIAGNOSTICS;
         logging_checkbox=control(L"BUTTON",L"Diagnostic logging",BS_AUTOCHECKBOX|WS_TABSTOP,22,26,590,32,LOGGING);
         controls_trace=control(L"BUTTON",L"Camera diagnostic trace",BS_AUTOCHECKBOX|WS_TABSTOP,22,60,590,28,CONTROLS_TRACE);
         checkbox_help(controls_trace,L"Camera and track-culling trace in the game log. Diagnostics only.");
@@ -760,9 +788,8 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         control(L"BUTTON",L"View update details",WS_TABSTOP,22,290,200,32,UPDATE_DETAILS);
         control(L"BUTTON",L"Uninstall ReRiff",WS_TABSTOP,242,290,200,32,UNINSTALL);
         restart_note(L"Restart required",22,260,590);
-        creating_diagnostics=FALSE;
-        creating_mods=TRUE;mods_create();creating_mods=FALSE;
-        creating_lastfm=TRUE;
+        creating_group=GROUP_MODS;mods_create();
+        creating_group=GROUP_SCROBBLING_LASTFM;
         lfm_account=control(L"STATIC",L"No Last.fm account linked",0,22,26,590,28,0);
         control(L"STATIC",L"API key",0,22,64,140,28,0);
         lfm_key_field=control(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL|ES_PASSWORD,170,60,390,28,LASTFM_KEY);
@@ -782,8 +809,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         checkbox_help(lfm_secret_field,L"Shared secret. Encrypted with your Windows profile or Proton prefix.");
         restart_note(L"Restart required",260,272,360);
         lfm_reload();
-        creating_lastfm=FALSE;
-        creating_listenbrainz=TRUE;
+        creating_group=GROUP_SCROBBLING_LISTENBRAINZ;
         control(L"STATIC",L"ListenBrainz scrobbling",0,22,26,590,28,0);
         control(L"STATIC",L"User token",0,22,60,140,28,0);
         lb_token=control(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL|ES_PASSWORD,170,60,390,28,LISTENBRAINZ_TOKEN);
@@ -798,8 +824,8 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         checkbox_help(lb_token,L"ListenBrainz user token. Encrypted with your Windows profile or Proton prefix.");
         checkbox_help(lb_percent,L"Listening threshold before a scrobble. Default 80%.");
         restart_note(L"Restart required",22,254,590);
-        lb_reload();creating_listenbrainz=FALSE;
-        creating_libre=TRUE;
+        lb_reload();
+        creating_group=GROUP_SCROBBLING_LIBRE;
         libre_account=control(L"STATIC",L"No Libre.fm account linked",0,22,26,590,28,0);
         control(L"STATIC",L"API key",0,22,64,140,28,0);
         libre_key_field=control(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL|ES_PASSWORD,170,60,390,28,LIBRE_CREDENTIAL);
@@ -816,7 +842,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         checkbox_help(libre_enabled,L"Libre.fm scrobbling after the listening threshold. Restart required.");
         checkbox_help(libre_percent,L"Listening threshold before a scrobble. Default 80%.");
         restart_note(L"Restart required",260,250,360);
-        libre_reload();creating_libre=FALSE;
+        libre_reload();creating_group=GROUP_SERVERS;
 
         SendMessageW(logging_checkbox,BM_SETCHECK,rr_logging_enabled(folder,installed_experimental)?BST_CHECKED:BST_UNCHECKED,0);
         checkbox_help(popup,L"Show the selected server or singleplayer at game start.");
@@ -956,7 +982,7 @@ static LRESULT CALLBACK procedure(HWND hwnd,UINT event,WPARAM wp,LPARAM lp) {
         if (busy) { SetWindowTextW(status,L"Wait for server startup or close the game before closing this launcher.");return 0; }
         DestroyWindow(hwnd);return 0;
     }
-    if (event==WM_DESTROY) { progress_sink=NULL;KillTimer(hwnd,1);KillTimer(hwnd,CONTROLS_CAPTURE_TIMER);KillTimer(hwnd,KEYBOARD_CAPTURE_TIMER);rr_brand_cleanup();DeleteObject(font);PostQuitMessage(0);return 0; }
+    if (event==WM_DESTROY) { progress_sink=NULL;KillTimer(hwnd,1);KillTimer(hwnd,CONTROLS_CAPTURE_TIMER);KillTimer(hwnd,KEYBOARD_CAPTURE_TIMER);rr_brand_cleanup();if(restart_font){DeleteObject(restart_font);restart_font=NULL;}if(font){DeleteObject(font);font=NULL;}PostQuitMessage(0);return 0; }
     return DefWindowProcW(hwnd,event,wp,lp);
 }
 

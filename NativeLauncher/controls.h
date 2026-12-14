@@ -768,7 +768,7 @@ static void controls_create(void){
     /* Hotkeys: ReRiff camera/photo settings. Controller buttons are remapped
      * on the Controller tab, so this page only edits keyboard and camera
      * options. */
-    controls_part=CONTROLS_HOTKEYS;
+    creating_group=GROUP_CONTROLS_HOTKEYS;
     controls_enable=control(L"BUTTON",L"Enable free-look camera",BS_AUTOCHECKBOX|WS_TABSTOP,22,22,280,28,0);
     control(L"STATIC",L"FOV offset (degrees)",0,22,54,150,24,0);
     controls_fov=control(L"EDIT",L"0",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,190,50,112,28,0);
@@ -794,20 +794,20 @@ static void controls_create(void){
 
     /* Keyboard: virtual game keys plus ReRiff hotkeys. Each row captures a
      * physical keyboard key; virtual rows send the vanilla key to the game. */
-    controls_part=CONTROLS_KEYBOARD;
+    creating_group=GROUP_CONTROLS_KEYBOARD;
     controls_keyboard_enabled=control(L"BUTTON",L"Enable virtual keyboard mapping",BS_AUTOCHECKBOX|WS_TABSTOP,14,22,300,26,0);
     for(int i=0;i<KEYBOARD_ACTION_COUNT;i++){
         int column=i/7,row=i%7;
-        int x=14+column*322,y=54+row*24;
-        control(L"STATIC",controls_keyboard_rows[i].label,0,x,y+2,170,22,0);
+        int x=14+column*310,y=54+row*24;
+        control(L"STATIC",controls_keyboard_rows[i].label,0,x,y+2,168,22,0);
         if(controls_keyboard_rows[i].kind==KEYBOARD_MOUSE){
-            controls_keyboard_mouse=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,x+176,y,130,160,0);
+            controls_keyboard_mouse=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,x+172,y,130,160,0);
             graphics_choice(controls_keyboard_mouse,L"right",0);
             graphics_choice(controls_keyboard_mouse,L"left",0);
             graphics_choice(controls_keyboard_mouse,L"middle",0);
             graphics_choice(controls_keyboard_mouse,L"none",0);
         }else{
-            controls_keyboard_bindings[i]=control(L"BUTTON",L"",WS_TABSTOP,x+176,y,130,22,KEYBOARD_CAPTURE_BASE+i);
+            controls_keyboard_bindings[i]=control(L"BUTTON",L"",WS_TABSTOP,x+172,y,130,22,KEYBOARD_CAPTURE_BASE+i);
             controls_key_button_old_proc=(WNDPROC)SetWindowLongPtrW(controls_keyboard_bindings[i],GWLP_WNDPROC,(LONG_PTR)controls_key_button_proc);
         }
     }
@@ -816,24 +816,24 @@ static void controls_create(void){
     checkbox_help(control(L"BUTTON",L"Defaults",WS_TABSTOP,172,224,120,30,CONTROLS_DEFAULTS),L"Restore the vanilla keyboard mapping and ReRiff hotkey defaults. Save settings to apply.");
     checkbox_help(controls_keyboard_enabled,L"Remap the game's keyboard keys. Virtual rows send the vanilla key to the game; the button shows your physical key. Restart the game after saving.");
     checkbox_help(controls_keyboard_mouse,L"Mouse button held while using free look or photo mode to capture mouse movement.");
-    restart_note(L"Click a binding, press a key, then release. Delete clears it.",302,226,340);
+    restart_note(L"Click a binding, press a key, then release. Delete clears it.",302,226,324);
 
     /* Controller: click a row, then press the physical SDL control to bind.
      * Three columns keep the table clear of the launcher status area. */
-    controls_part=CONTROLS_CONTROLLER;
-    controls_controller_enabled=control(L"BUTTON",L"Enable controller remapping",BS_AUTOCHECKBOX|WS_TABSTOP,6,20,300,26,0);
+    creating_group=GROUP_CONTROLS_CONTROLLER;
+    controls_controller_enabled=control(L"BUTTON",L"Enable controller remapping",BS_AUTOCHECKBOX|WS_TABSTOP,10,20,300,26,0);
     for(int i=0;i<CONTROLLER_BINDING_COUNT;i++){
         int column=i<7?0:i<14?1:2;
         int row=i<7?i:i<14?i-7:i-14;
-        int x=9+column*216,y=50+row*25;
-        control(L"STATIC",controls_controller_rows[i].label,SS_LEFTNOWORDWRAP,x,y+2,100,22,0);
-        controls_controller_bindings[i]=control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,x+102,y,108,24,CONTROLLER_CAPTURE_BASE+i);
+        int x=10+column*210,y=50+row*25;
+        control(L"STATIC",controls_controller_rows[i].label,SS_LEFTNOWORDWRAP,x,y+2,96,22,0);
+        controls_controller_bindings[i]=control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,x+98,y,104,24,CONTROLLER_CAPTURE_BASE+i);
         controls_capture_button_old_proc=(WNDPROC)SetWindowLongPtrW(controls_controller_bindings[i],GWLP_WNDPROC,(LONG_PTR)controls_capture_button_proc);
     }
-    controls_save=control(L"BUTTON",L"Save settings",WS_TABSTOP,14,228,140,30,CONTROLS_SAVE);
+    control(L"BUTTON",L"Save settings",WS_TABSTOP,14,228,140,30,CONTROLS_SAVE);
     checkbox_help(control(L"BUTTON",L"Defaults",WS_TABSTOP,162,228,120,30,CONTROLS_DEFAULTS),L"Restore the vanilla controller mapping. LB and RB switch tabs on the chart and Recent Tracks screens. Save settings to apply.");
     checkbox_help(controls_controller_enabled,L"Enable the SDL3 XInput proxy remap table. Restart the game after saving. The game receives the virtual controls selected on this tab. Chords such as L3+R3 require every listed button.");
-    restart_note(L"Click a binding, press one button or a chord, then release. Delete clears it.",14,260,630);
+    restart_note(L"Click a binding, press one button or a chord, then release. Delete clears it.",14,260,616);
     controls_reload();
 }
 #endif
