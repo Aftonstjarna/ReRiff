@@ -1,3 +1,19 @@
+# ReRiff 1.5.0-beta.13 — Launcher layout fixes, audio stability & server hardening
+
+## In-game summary
+
+- Fix overlapping launcher controls across tabs and Controls spacing.
+- Harden server storage paths, trace rotation, and local ZIP limits.
+- Stabilize in-game audio decoding, Graphics focus, and race layouts.
+
+## Full release notes
+
+- Fix overlapping buttons and checkboxes across launcher tabs (including Servers, Graphics, Controls, and Mods) and tighten right-edge spacing on the Controls tab.
+- Stabilize in-game audio track decoding and FLAC sample-rate handling through a unified decode path, and harden Graphics menu focus, UI scaling, camera, and race-culling behavior.
+- Harden the standalone and local LAN servers: reject escaped or symlinked storage paths and invalid batch paths, stop logging raw request payloads and query parameters, rotate trace logs automatically, enforce consistent upload size limits, cap cumulative extracted size when installing the local server package, and handle stopped or corrupt local-server process records cleanly.
+
+> **AI Disclosure:** Parts of ReRiff's code, tooling, and documentation were developed with AI coding assistance and reviewed by the maintainer.
+
 # ReRiff 1.5.0-beta.12 — Framerate limiter, graphics menu & server hardening
 
 ## In-game summary

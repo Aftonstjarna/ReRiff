@@ -8,7 +8,7 @@ leaderboards, ghosts and asset mods.
 · [Get help](https://github.com/Aftonstjarna/ReRiff/issues)
 
 > **Stable `1.4.9`** is the default download. The latest **Beta
-> `1.5.0-beta.12`** is opt-in from the launcher's **Updates…** window.
+> `1.5.0-beta.13`** is opt-in from the launcher's **Updates…** window.
 
 > **AI Disclosure:** Parts of ReRiff's code, tooling, and documentation were developed with AI coding assistance and reviewed by the maintainer.
 
