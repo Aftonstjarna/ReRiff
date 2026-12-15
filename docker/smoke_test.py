@@ -2,6 +2,7 @@
 """Exercise the real image on an isolated port/volume; leave the live server alone."""
 import argparse
 import base64
+import http.client
 import json
 from pathlib import Path
 import subprocess
@@ -131,11 +132,15 @@ def main():
             raise AssertionError('logout did not revoke token')
         except urllib.error.HTTPError as error:
             assert error.code==404
+        conn=http.client.HTTPConnection('127.0.0.1',int(port),timeout=5)
         try:
-            request('/files/oversized','POST',b'x'*(16*1024*1024+1),'application/octet-stream')
-            raise AssertionError('oversized upload was accepted')
-        except urllib.error.HTTPError as error:
-            assert error.code==413
+            conn.putrequest('POST','/files/oversized')
+            conn.putheader('Content-Type','application/octet-stream')
+            conn.putheader('Content-Length',str(16*1024*1024+1))
+            conn.endheaders()
+            assert conn.getresponse().status==413
+        finally:
+            conn.close()
         engine('exec',name,'python','/app/docker/healthcheck.py')
         engine('restart',name)
         # Engines may reassign an ephemeral host port on restart.

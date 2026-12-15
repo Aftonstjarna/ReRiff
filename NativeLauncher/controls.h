@@ -812,11 +812,11 @@ static void controls_create(void){
         }
     }
     controls_keyboard_first=controls_keyboard_bindings[0];
-    control(L"BUTTON",L"Save settings",WS_TABSTOP,14,224,150,30,CONTROLS_SAVE);
-    checkbox_help(control(L"BUTTON",L"Defaults",WS_TABSTOP,172,224,120,30,CONTROLS_DEFAULTS),L"Restore the vanilla keyboard mapping and ReRiff hotkey defaults. Save settings to apply.");
+    control(L"BUTTON",L"Save settings",WS_TABSTOP,14,234,150,30,CONTROLS_SAVE);
+    checkbox_help(control(L"BUTTON",L"Defaults",WS_TABSTOP,172,234,120,30,CONTROLS_DEFAULTS),L"Restore the vanilla keyboard mapping and ReRiff hotkey defaults. Save settings to apply.");
     checkbox_help(controls_keyboard_enabled,L"Remap the game's keyboard keys. Virtual rows send the vanilla key to the game; the button shows your physical key. Restart the game after saving.");
     checkbox_help(controls_keyboard_mouse,L"Mouse button held while using free look or photo mode to capture mouse movement.");
-    restart_note(L"Click a binding, press a key, then release. Delete clears it.",302,226,324);
+    restart_note(L"Click a binding, press a key, then release. Delete clears it.",302,238,324);
 
     /* Controller: click a row, then press the physical SDL control to bind.
      * Three columns keep the table clear of the launcher status area. */
