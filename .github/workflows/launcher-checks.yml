@@ -1,56 +1,6 @@
 name: Launcher checks
 
 on:
-  push:
-    paths:
-      - 'images/**'
-      - 'scripts/build-ui-assets.py'
-      - 'scripts/test_ui_assets.py'
-      - 'NativeLauncher/**'
-      - 'LinuxInstaller/**'
-      - 'LinuxRuntime/**'
-      - 'Patcher/**'
-      - 'packaging/**'
-      - 'Shared/**'
-      - 'Managed/Logging*'
-      - 'scripts/build-windows-launcher.py'
-      - 'scripts/build-linux-installer.py'
-      - 'scripts/build-linux-patcher.py'
-      - 'scripts/test-linux-installer.py'
-      - 'scripts/test_client_update.py'
-      - 'scripts/apply-client-update.py'
-      - 'scripts/test_native_client.py'
-      - 'scripts/test_steam_bridge.py'
-      - 'scripts/check_repo_rules.py'
-      - 'scripts/test_repo_rules.py'
-      - 'VERSION'
-      - 'packaging/fetch_release_tools.py'
-      - '.github/workflows/launcher-checks.yml'
-  pull_request:
-    paths:
-      - 'images/**'
-      - 'scripts/build-ui-assets.py'
-      - 'scripts/test_ui_assets.py'
-      - 'NativeLauncher/**'
-      - 'LinuxInstaller/**'
-      - 'LinuxRuntime/**'
-      - 'Patcher/**'
-      - 'packaging/**'
-      - 'Shared/**'
-      - 'Managed/Logging*'
-      - 'scripts/build-windows-launcher.py'
-      - 'scripts/build-linux-installer.py'
-      - 'scripts/build-linux-patcher.py'
-      - 'scripts/test-linux-installer.py'
-      - 'scripts/test_client_update.py'
-      - 'scripts/apply-client-update.py'
-      - 'scripts/test_native_client.py'
-      - 'scripts/test_steam_bridge.py'
-      - 'scripts/check_repo_rules.py'
-      - 'scripts/test_repo_rules.py'
-      - 'VERSION'
-      - 'packaging/fetch_release_tools.py'
-      - '.github/workflows/launcher-checks.yml'
   workflow_dispatch:
   workflow_call:
 

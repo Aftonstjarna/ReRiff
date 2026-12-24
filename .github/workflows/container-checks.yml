@@ -1,0 +1,75 @@
+name: Container checks
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: container-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'Aftonstjarna/ReRiff'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate image-only and standalone host Compose files
+        run: |
+          docker compose --env-file docker/server.env.example config --quiet
+          cp docker/server.env.example docker/server.env
+          docker compose -f docker/compose.host.yaml config --quiet
+          rm docker/server.env
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build image for integration tests
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          load: true
+          tags: reriff-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test server identity, URL migration, and shared song history
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src \
+            --env RERIFF_CATALOG_LIBRARY=/app/server/libreriff-catalog.so \
+            --env RERIFF_NEWS_LIBRARY=/app/server/libreriff-news.so \
+            reriff-server:ci python -m unittest \
+            scripts.test_server_identity scripts.test_song_aliases
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src reriff-server:ci python -m unittest discover -s Progression -v
+
+      - name: Test the running server and persistent storage
+        run: python3 docker/smoke_test.py --image reriff-server:ci
+
+      - name: Test authenticated multiplayer progression and restart recovery
+        run: python3 docker/multiplayer_smoke_test.py --image reriff-server:ci
+
+      - name: Run inherited API suites and container recreation checks
+        run: python3 docs/tests/test_container.py --image reriff-server:ci
+
+      - name: Test server routing and grouped logging policy
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src reriff-server:ci python -m unittest discover -s scripts -p test_server_routing.py -v
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            --workdir /src reriff-server:ci python -m unittest discover -s packaging -p test_logging_policy.py -v

@@ -1,0 +1,231 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [reriff/main, reriff/experimental]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      launcher: ${{ steps.detect.outputs.launcher }}
+      client: ${{ steps.detect.outputs.client }}
+      container: ${{ steps.detect.outputs.container }}
+      fonts: ${{ steps.detect.outputs.fonts }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Validate repository rules
+        run: |
+          python scripts/check_repo_rules.py
+          python scripts/test_repo_rules.py
+      - name: Detect affected check suites
+        id: detect
+        run: |
+          python - <<'PY'
+          import fnmatch, os, subprocess
+
+          SUITES = {
+              'launcher': [
+                  'images/**',
+                  'scripts/build-ui-assets.py',
+                  'scripts/test_ui_assets.py',
+                  'NativeLauncher/**',
+                  'LinuxInstaller/**',
+                  'LinuxRuntime/**',
+                  'Patcher/**',
+                  'packaging/**',
+                  'Shared/**',
+                  'Managed/Logging*',
+                  'scripts/build-windows-launcher.py',
+                  'scripts/build-linux-installer.py',
+                  'scripts/build-linux-patcher.py',
+                  'scripts/test-linux-installer.py',
+                  'scripts/test_client_update.py',
+                  'scripts/apply-client-update.py',
+                  'scripts/test_native_client.py',
+                  'scripts/test_steam_bridge.py',
+                  'scripts/check_repo_rules.py',
+                  'scripts/test_repo_rules.py',
+                  'VERSION',
+                  'packaging/fetch_release_tools.py',
+                  '.github/workflows/launcher-checks.yml',
+              ],
+              'client': [
+                  'ClientConfig/**',
+                  'ExperimentalMenu/**',
+                  'NativeLauncher/notification.c',
+                  'NativeLauncher/restart_protocol.h',
+                  'NativeLauncher/logging.h',
+                  'NativeLauncher/config.h',
+                  'NativeLauncher/launcher.c',
+                  'NativeLauncher/graphics.h',
+                  'NativeLauncher/graphics_settings.h',
+                  'NativeLauncher/lastfm.h',
+                  'NativeLauncher/lastfm_storage.h',
+                  'NativeLauncher/listenbrainz.h',
+                  'NativeLauncher/librefm.h',
+                  'NativeLauncher/test_lastfm.c',
+                  'NewsHeaders/**',
+                  'Managed/**',
+                  'Shared/**',
+                  'Patcher/**',
+                  'scripts/build-client-config.py',
+                  'scripts/build-news-headers.py',
+                  'scripts/build-windows-launcher.py',
+                  'scripts/build-prestige-artwork.py',
+                  'scripts/test_prestige_artwork.py',
+                  'scripts/test_multiplayer_transport.py',
+                  'scripts/test_progression_discovery.py',
+                  'scripts/list-high-star-songs.py',
+                  'scripts/test_list_high_star_songs.py',
+                  'scripts/test_inspect_game_state.py',
+                  'scripts/inspect_game_state.py',
+                  'scripts/test_loose_mod_package.py',
+                  'scripts/package-loose-mod.py',
+                  'scripts/test_native_archive.py',
+                  'scripts/check_repo_rules.py',
+                  'scripts/test_repo_rules.py',
+                  'scripts/check_decomp_layouts.py',
+                  'scripts/sync_repos.py',
+                  'scripts/test_sync_repos.py',
+                  '.githooks/pre-push',
+                  'Progression/**',
+                  'images/reriff-prestige-achievement.png',
+                  'packaging/core/**',
+                  'packaging/native_archive.py',
+                  'packaging/test_logging_policy.py',
+                  'packaging/logging_policy.py',
+                  'VERSION',
+                  'packaging/fetch_release_tools.py',
+                  '.github/workflows/client-checks.yml',
+              ],
+              'container': [
+                  'Dockerfile',
+                  '.dockerignore',
+                  'compose.yaml',
+                  'VERSION',
+                  'docker/**',
+                  'vendor/riffapi-local-extended/**',
+                  'ServerSync/**',
+                  'Progression/**',
+                  'packaging/requirements.txt',
+                  'packaging/logging_policy.py',
+                  'packaging/test_logging_policy.py',
+                  'scripts/trace-server.py',
+                  'scripts/test_server_identity.py',
+                  'scripts/test_song_aliases.py',
+                  'scripts/server_routing.py',
+                  'scripts/test_server_routing.py',
+                  'docs/tests/**',
+                  '.github/workflows/container.yml',
+                  '.github/workflows/container-checks.yml',
+              ],
+              'fonts': [
+                  'packaging/font_assets.py',
+                  'packaging/fonts/release.json',
+                  'packaging/test_font_assets.py',
+                  'packaging/build_release.py',
+                  'scripts/fetch-font-components.py',
+                  '.github/workflows/font-assets.yml',
+              ],
+          }
+
+          def matches(path, pattern):
+              if pattern.endswith('/**'):
+                  prefix = pattern[:-2]
+                  return path.startswith(prefix)
+              return fnmatch.fnmatchcase(path, pattern)
+
+          event = os.environ.get('GITHUB_EVENT_NAME', '')
+          run_all = event == 'workflow_dispatch'
+          changed = []
+          if not run_all:
+              diff = subprocess.run(
+                  ['git', 'diff', '--name-only', 'HEAD^1', 'HEAD'],
+                  text=True,
+                  capture_output=True,
+              )
+              if diff.returncode != 0:
+                  print('HEAD^1 unavailable; running all suites.')
+                  run_all = True
+              else:
+                  changed = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+                  print('Changed files:', changed)
+                  if '.github/workflows/ci.yml' in changed:
+                      run_all = True
+
+          results = {}
+          for suite, patterns in SUITES.items():
+              hit = run_all or any(matches(f, p) for f in changed for p in patterns)
+              results[suite] = hit
+              print(f'{suite}={str(hit).lower()}')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              for suite, hit in results.items():
+                  out.write(f'{suite}={str(hit).lower()}\n')
+          PY
+
+  launcher-checks:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    uses: ./.github/workflows/launcher-checks.yml
+
+  client-checks:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    uses: ./.github/workflows/client-checks.yml
+
+  container-checks:
+    needs: changes
+    if: needs.changes.outputs.container == 'true'
+    uses: ./.github/workflows/container-checks.yml
+
+  font-assets:
+    needs: changes
+    if: needs.changes.outputs.fonts == 'true'
+    uses: ./.github/workflows/font-assets.yml
+
+  all-checks:
+    name: all-checks
+    needs: [changes, launcher-checks, client-checks, container-checks, font-assets]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check suite results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LAUNCHER_RESULT: ${{ needs.launcher-checks.result }}
+          CLIENT_RESULT: ${{ needs.client-checks.result }}
+          CONTAINER_RESULT: ${{ needs.container-checks.result }}
+          FONTS_RESULT: ${{ needs.font-assets.result }}
+        run: |
+          echo "changes=$CHANGES_RESULT launcher=$LAUNCHER_RESULT client=$CLIENT_RESULT container=$CONTAINER_RESULT fonts=$FONTS_RESULT"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::changes job failed ($CHANGES_RESULT)"
+            exit 1
+          fi
+          for pair in "launcher:$LAUNCHER_RESULT" "client:$CLIENT_RESULT" "container:$CONTAINER_RESULT" "fonts:$FONTS_RESULT"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "::error::$name checks failed ($res)"
+              exit 1
+            fi
+          done
+          echo "All required checks passed or were skipped."

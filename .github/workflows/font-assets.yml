@@ -1,21 +1,6 @@
 name: Verify pinned font assets
 on:
-  push:
-    paths:
-      - packaging/font_assets.py
-      - packaging/fonts/release.json
-      - packaging/test_font_assets.py
-      - packaging/build_release.py
-      - scripts/fetch-font-components.py
-      - .github/workflows/font-assets.yml
-  pull_request:
-    paths:
-      - packaging/font_assets.py
-      - packaging/fonts/release.json
-      - packaging/test_font_assets.py
-      - packaging/build_release.py
-      - scripts/fetch-font-components.py
-      - .github/workflows/font-assets.yml
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
