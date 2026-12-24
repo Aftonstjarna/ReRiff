@@ -3,12 +3,12 @@ name: Backport to Main
 on:
   pull_request:
     branches:
-      - reriff/experimental-client
+      - reriff/experimental
     types: [closed, labeled]
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: Commit or PR merge commit SHA from reriff/experimental-client to cherry-pick to reriff/main
+        description: Commit or PR merge commit SHA from reriff/experimental to cherry-pick to reriff/main
         required: true
         type: string
 
@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
 
-          git fetch origin reriff/main reriff/experimental-client "$TARGET_SHA"
+          git fetch origin reriff/main reriff/experimental "$TARGET_SHA"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -101,4 +101,4 @@ jobs:
             --base reriff/main \
             --head "$BACKPORT_BRANCH" \
             --title "$PR_TITLE" \
-            --body "Automated backport of commit \`${TARGET_SHA}\` from \`reriff/experimental-client\` to \`reriff/main\`."
+            --body "Automated backport of commit \`${TARGET_SHA}\` from \`reriff/experimental\` to \`reriff/main\`."

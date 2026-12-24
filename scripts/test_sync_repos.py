@@ -89,7 +89,7 @@ class SyncReposTests(unittest.TestCase):
 
     def test_status_json_and_bootstrap_git(self) -> None:
         _bare, work = init_bare_and_clone(
-            self.root, "reriff", "reriff/experimental-client", "codex/stabilization"
+            self.root, "reriff", "reriff/experimental", "codex/stabilization"
         )
         manifest = self.write_manifest(
             [
@@ -98,7 +98,7 @@ class SyncReposTests(unittest.TestCase):
                     "path": str(work),
                     "remote": "origin",
                     "branch": "codex/stabilization",
-                    "upstream": "origin/reriff/experimental-client",
+                    "upstream": "origin/reriff/experimental",
                     "checks": [[sys.executable, "check.py"]],
                 }
             ]
@@ -195,7 +195,7 @@ class SyncReposTests(unittest.TestCase):
 
     def test_push_handles_mismatched_branch_name_and_blocks_dirty(self) -> None:
         bare, work = init_bare_and_clone(
-            self.root, "reriff_push", "reriff/experimental-client", "codex/stabilization"
+            self.root, "reriff_push", "reriff/experimental", "codex/stabilization"
         )
         (work / "feature.txt").write_text("ready\n", encoding="utf-8")
         git(work, "add", "feature.txt")
@@ -208,7 +208,7 @@ class SyncReposTests(unittest.TestCase):
                     "path": str(work),
                     "remote": "origin",
                     "branch": "codex/stabilization",
-                    "upstream": "origin/reriff/experimental-client",
+                    "upstream": "origin/reriff/experimental",
                     "checks": [[sys.executable, "check.py"]],
                 }
             ]
@@ -222,13 +222,13 @@ class SyncReposTests(unittest.TestCase):
 
         dry = run_cli(manifest, "push", "--dry-run")
         self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
-        self.assertIn("HEAD:refs/heads/reriff/experimental-client", dry.stdout)
+        self.assertIn("HEAD:refs/heads/reriff/experimental", dry.stdout)
 
         pushed = run_cli(manifest, "push")
         self.assertEqual(pushed.returncode, 0, pushed.stdout + pushed.stderr)
 
         local_sha = git(work, "rev-parse", "HEAD").stdout.strip()
-        remote_sha = git(bare, "rev-parse", "refs/heads/reriff/experimental-client").stdout.strip()
+        remote_sha = git(bare, "rev-parse", "refs/heads/reriff/experimental").stdout.strip()
         self.assertEqual(local_sha, remote_sha)
 
 

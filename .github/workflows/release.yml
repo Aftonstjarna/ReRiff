@@ -1,9 +1,6 @@
 name: Build and publish client release
 
 on:
-  push:
-    branches: [reriff/main, launcher, reriff/experimental-client]
-    paths: [VERSION]
   workflow_dispatch:
     inputs:
       publish:
@@ -248,7 +245,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      RERIFF_RELEASE_CHANNEL: ${{ github.ref_name == 'reriff/experimental-client' && 'experimental' || 'stable' }}
+      RERIFF_RELEASE_CHANNEL: ${{ github.ref_name == 'reriff/experimental' && 'experimental' || 'stable' }}
       RERIFF_RELEASE_DRAFT: ${{ inputs.draft || false }}
       RERIFF_RELEASE_PUBLISH: ${{ inputs.publish == false && 'false' || 'true' }}
     permissions:
@@ -284,6 +281,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$RERIFF_RELEASE_PUBLISH" != false ] && \
+             [[ "$GITHUB_REF_NAME" != "reriff/main" && "$GITHUB_REF_NAME" != "reriff/experimental" ]]; then
+            echo "Published releases must run from reriff/main or reriff/experimental (got $GITHUB_REF_NAME)."
+            exit 1
+          fi
           version=$(cat VERSION)
           if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
             echo 'Use X.X.X-beta.N for new prereleases; the old X.X.X-N scheme is retired.'
@@ -438,6 +440,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$RERIFF_RELEASE_PUBLISH" != false ] && \
+             [[ "$GITHUB_REF_NAME" != "reriff/main" && "$GITHUB_REF_NAME" != "reriff/experimental" ]]; then
+            echo "Published releases must run from reriff/main or reriff/experimental (got $GITHUB_REF_NAME)."
+            exit 1
+          fi
           version=$(cat VERSION)
           python packaging/release_notes.py --version "$version" --output "$RUNNER_TEMP/RELEASE-NOTES.md"
           flags=()
