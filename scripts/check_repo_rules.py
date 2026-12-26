@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -52,7 +55,36 @@ PERSONAL_PATH_RE = re.compile(
 )
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#?\s]+)(?:#[^)\s]*)?\)")
+LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)#?\s]+)(?:#[^)\s]*)?\)")
+FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
+INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+AI_DISCLOSURE_RE = re.compile(r"\b(?:ai disclosure|ai coding assistance|ai assistance)\b", re.IGNORECASE)
+FORBIDDEN_ASSET_EXTS = {
+    ".exe",
+    ".dll",
+    ".so",
+    ".win",
+    ".dat",
+    ".ogg",
+    ".mp3",
+    ".flac",
+    ".wav",
+    ".m4a",
+    ".kpf",
+    ".pak",
+    ".wad",
+    ".zip",
+    ".7z",
+    ".rar",
+}
+GAME_HASH_CONSUMERS = (
+    "ExperimentalMenu/engine_menu.c",
+    "ClientConfig/NativeReelBridge.cs",
+    "Patcher/LanguageComponent.cs",
+    "NativeLinux/native_common.hpp",
+    "ExperimentalMenu/install_engine.py",
+    "ExperimentalMenu/setup_client.py",
+)
 
 ALLOWED_MARKDOWN_FILES = {
     "README.md",
@@ -208,6 +240,24 @@ def check_vanilla_reference(root: Path) -> list[str]:
             errors.append(f"packaging/vanilla-reference.json: invalid sha256 for '{required}'")
         if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
             errors.append(f"packaging/vanilla-reference.json: invalid size for '{required}'")
+    if errors:
+        return errors
+
+    game_sha = files["Game.exe"]["sha256"]
+    for rel in GAME_HASH_CONSUMERS:
+        consumer = root / rel
+        if consumer.is_file() and game_sha not in consumer.read_text(encoding="utf-8", errors="ignore"):
+            errors.append(f"{rel}: missing Game.exe sha256 matching packaging/vanilla-reference.json")
+
+    lang_cs = root / "Patcher" / "LanguageComponent.cs"
+    if lang_cs.is_file():
+        lang_text = lang_cs.read_text(encoding="utf-8", errors="ignore")
+        for required in ("Game.exe", "Parse.NetFx45.dll", "Parse.dll", "ParseOctane.dll"):
+            sha = files[required]["sha256"]
+            if sha not in lang_text:
+                errors.append(
+                    f"Patcher/LanguageComponent.cs: missing {required} sha256 matching packaging/vanilla-reference.json"
+                )
     return errors
 
 
@@ -274,14 +324,82 @@ def check_no_stray_markdown(root: Path) -> list[str]:
     return errors
 
 
+def _clean_git_env() -> dict[str, str]:
+    env = dict(os.environ)
+    for key in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+    ):
+        env.pop(key, None)
+    return env
+
+
+def check_no_forbidden_assets(root: Path) -> list[str]:
+    errors: list[str] = []
+    paths: list[str]
+    if (root / ".git").exists():
+        res = subprocess.run(
+            ["git", "-C", str(root), "ls-files"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_clean_git_env(),
+        )
+        if res.returncode != 0:
+            return [f"git ls-files failed: {res.stderr.strip()}"]
+        paths = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    else:
+        paths = [path.relative_to(root).as_posix() for path in _iter_repo_files(root, set())]
+        if not paths:
+            for path in sorted(root.rglob("*")):
+                rel = path.relative_to(root)
+                if any(part in SKIP_DIRS for part in rel.parts):
+                    continue
+                if path.is_file():
+                    paths.append(rel.as_posix())
+    for rel in paths:
+        if rel.startswith(("build/", "dist/")):
+            errors.append(f"{rel}: tracked build/dist artifact is forbidden")
+            continue
+        if Path(rel).suffix.lower() in FORBIDDEN_ASSET_EXTS:
+            errors.append(f"{rel}: forbidden binary, archive, or audio asset in repository")
+    return errors
+
+
+def check_python_syntax(root: Path) -> list[str]:
+    errors: list[str] = []
+    for path in _iter_repo_files(root, {".py"}):
+        rel = path.relative_to(root).as_posix()
+        try:
+            ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        except SyntaxError as exc:
+            errors.append(f"{rel}:{exc.lineno}: Python syntax error: {exc.msg}")
+    return errors
+
+
+def check_readme_disclosure(root: Path) -> list[str]:
+    readme = root / "README.md"
+    if not readme.is_file():
+        return []
+    text = readme.read_text(encoding="utf-8", errors="ignore")
+    if not AI_DISCLOSURE_RE.search(text):
+        return ["README.md: missing AI-assistance disclosure"]
+    return []
+
+
 def check_markdown_links(root: Path) -> list[str]:
     errors: list[str] = []
     for path in _iter_repo_files(root, {".md"}):
         rel = path.relative_to(root).as_posix()
-        text = path.read_text(encoding="utf-8", errors="ignore")
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+        text = INLINE_CODE_RE.sub("", FENCED_CODE_RE.sub("", raw))
         for match in LINK_RE.finditer(text):
             target = match.group(1)
-            if "://" in target or target.startswith("mailto:"):
+            if "://" in target or target.startswith("mailto:") or target.startswith("#"):
                 continue
             resolved = (path.parent / target).resolve()
             if not resolved.exists():
@@ -299,9 +417,12 @@ def run_all_checks(root: Path, strict_docs: bool = True) -> list[str]:
     errors.extend(check_vanilla_reference(root))
     errors.extend(check_native_patch_guards(root))
     errors.extend(check_native_tests_registered(root))
+    errors.extend(check_no_forbidden_assets(root))
+    errors.extend(check_python_syntax(root))
     errors.extend(check_no_personal_paths(root, strict_docs=True if strict_docs else False))
     errors.extend(check_no_stray_markdown(root))
     errors.extend(check_markdown_links(root))
+    errors.extend(check_readme_disclosure(root))
     return errors
 
 
