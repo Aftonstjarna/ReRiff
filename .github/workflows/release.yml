@@ -20,15 +20,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RERIFF_RELEASE_CHANNEL: ${{ github.ref_name == 'reriff/experimental' && 'experimental' || 'stable' }}
+      RERIFF_RELEASE_DRAFT: ${{ inputs.draft || false }}
+      RERIFF_RELEASE_PUBLISH: ${{ inputs.publish == false && 'false' || 'true' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Verify release branch, version, rules, and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RERIFF_RELEASE_PUBLISH" != false ] && \
+             [[ "$GITHUB_REF_NAME" != "reriff/main" && "$GITHUB_REF_NAME" != "reriff/experimental" ]]; then
+            echo "Published releases must run from reriff/main or reriff/experimental (got $GITHUB_REF_NAME)."
+            exit 1
+          fi
+          version=$(cat VERSION)
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
+            echo 'Use X.X.X-beta.N for new prereleases; the old X.X.X-N scheme is retired.'
+            exit 1
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
+          if [[ "$version" == *-* && "$RERIFF_RELEASE_CHANNEL" != experimental ]]; then
+            echo 'Revision suffixes are reserved for experimental prereleases.'
+            exit 1
+          fi
+          python scripts/check_repo_rules.py
+          python packaging/release_notes.py --version "$version" >/dev/null
+          if gh release view "v$version" >/dev/null 2>&1; then
+            if [ "$RERIFF_RELEASE_PUBLISH" = false ]; then
+              echo 'Build-only run may rebuild an existing version without publishing.'
+            elif [ "$RERIFF_RELEASE_DRAFT" = true ]; then
+              echo 'A release already exists for this version; draft builds never overwrite it.'
+              exit 1
+            fi
+            if [ "$RERIFF_RELEASE_PUBLISH" != false ]; then
+              prerelease=$(gh release view "v$version" --json isPrerelease --jq .isPrerelease)
+              if [[ "$RERIFF_RELEASE_CHANNEL" != stable || "$prerelease" != true ]]; then
+                echo "An existing stable release cannot be overwritten; bump VERSION."
+                exit 1
+              fi
+              echo "The existing prerelease will be promoted only after all checks pass."
+            fi
+          fi
   launcher-checks:
+    needs: preflight
     uses: ./.github/workflows/launcher-checks.yml
     with:
       release: true
   client-checks:
+    needs: preflight
     uses: ./.github/workflows/client-checks.yml
     with:
       release: true
   windows-loader:
+    needs: preflight
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -100,6 +154,7 @@ jobs:
           exit $LASTEXITCODE
 
   build-linux:
+    needs: preflight
     if: github.repository == 'Aftonstjarna/ReRiff'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -159,6 +214,7 @@ jobs:
       - name: Build and test native Linux setup
         run: |
           python scripts/build-linux-installer.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
+          python scripts/verify-binary-deps.py --elf build/ReRiff-Setup --max-glibc 2.28
           python scripts/test-linux-installer.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build optional Linux server AppImage
@@ -190,6 +246,7 @@ jobs:
           retention-days: 7
 
   build-server:
+    needs: preflight
     if: github.repository == 'Aftonstjarna/ReRiff'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -222,7 +279,10 @@ jobs:
       - name: Fetch verified compiler
         run: python packaging/fetch_release_tools.py --asset zig.tar.xz --directory "$RUNNER_TEMP/release-tools"
       - name: Build server catalog
-        run: python scripts/build-song-catalog.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
+        run: |
+          python scripts/build-song-catalog.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
+          python scripts/verify-binary-deps.py --elf build/server-sync/libreriff-catalog.so build/server-sync/libreriff-news.so --max-glibc 2.28
+          python scripts/verify-binary-deps.py --pe build/server-sync/reriff-catalog.dll build/server-sync/reriff-news.dll
       - name: Build optional Windows Flask server package
         run: |
           if compgen -G "build/windows-server/wheels/*.whl" >/dev/null; then
@@ -241,7 +301,7 @@ jobs:
 
   package:
     if: github.repository == 'Aftonstjarna/ReRiff'
-    needs: [windows-loader, launcher-checks, client-checks, build-linux, build-server]
+    needs: [preflight, windows-loader, launcher-checks, client-checks, build-linux, build-server]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -277,41 +337,6 @@ jobs:
         run: python packaging/fetch_release_tools.py --asset python.zip --directory "$RUNNER_TEMP/release-tools"
       - name: Verify Windows private Python bootstrap pins
         run: python scripts/verify-python-runtime.py --archive "$RUNNER_TEMP/release-tools/python.zip"
-      - name: Verify release version is new
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$RERIFF_RELEASE_PUBLISH" != false ] && \
-             [[ "$GITHUB_REF_NAME" != "reriff/main" && "$GITHUB_REF_NAME" != "reriff/experimental" ]]; then
-            echo "Published releases must run from reriff/main or reriff/experimental (got $GITHUB_REF_NAME)."
-            exit 1
-          fi
-          version=$(cat VERSION)
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
-            echo 'Use X.X.X-beta.N for new prereleases; the old X.X.X-N scheme is retired.'
-            exit 1
-          fi
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
-          if [[ "$version" == *-* && "$RERIFF_RELEASE_CHANNEL" != experimental ]]; then
-            echo 'Revision suffixes are reserved for experimental prereleases.'
-            exit 1
-          fi
-          if gh release view "v$version" >/dev/null 2>&1; then
-            if [ "$RERIFF_RELEASE_PUBLISH" = false ]; then
-              echo 'Build-only run may rebuild an existing version without publishing.'
-            elif [ "$RERIFF_RELEASE_DRAFT" = true ]; then
-              echo 'A release already exists for this version; draft builds never overwrite it.'
-              exit 1
-            fi
-            if [ "$RERIFF_RELEASE_PUBLISH" != false ]; then
-              prerelease=$(gh release view "v$version" --json isPrerelease --jq .isPrerelease)
-              if [[ "$RERIFF_RELEASE_CHANNEL" != stable || "$prerelease" != true ]]; then
-                echo "An existing stable release cannot be overwritten; bump VERSION."
-                exit 1
-              fi
-              echo "The existing prerelease will be promoted only after all checks pass."
-            fi
-          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-launcher-${{ github.sha }}

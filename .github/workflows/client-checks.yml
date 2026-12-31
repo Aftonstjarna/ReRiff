@@ -74,6 +74,7 @@ jobs:
           python scripts/test_repo_rules.py
           python scripts/check_decomp_layouts.py
           python scripts/test_sync_repos.py
+          python scripts/test_verify_binary_deps.py
           python -m unittest discover -s packaging -p test_logging_policy.py -v
       - name: Build managed client helpers
         run: |
@@ -106,6 +107,8 @@ jobs:
           python scripts/build-windows-launcher.py
           --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
           --component client --output-dir build/client-checks
+      - name: Verify client DLL imports
+        run: python scripts/verify-binary-deps.py --pe build/client-checks/ReRiff.Notify.dll
       - name: Build release client and managed helpers
         if: inputs.release
         run: |
