@@ -7,8 +7,8 @@ leaderboards, ghosts and asset mods.
 · [Wiki and guides](https://github.com/Aftonstjarna/ReRiff/wiki)
 · [Get help](https://github.com/Aftonstjarna/ReRiff/issues)
 
-> **Stable `1.4.9`** is the default download. The latest **Beta
-> `1.5.0-beta.13`** is opt-in from the launcher's **Updates…** window.
+> **Stable `1.5.0`** is the default download. Future betas are opt-in from
+> the launcher's **Updates…** window.
 
 > **AI Disclosure:** Parts of ReRiff's code, tooling, and documentation were developed with AI coding assistance and reviewed by the maintainer.
 
@@ -31,16 +31,16 @@ leaderboards, ghosts and asset mods.
 - Alphabet jumps with **LT** / **RT**.
 - Recent Tracks upgrades: entry limit, difficulty stars and accelerated
   scrolling.
-- No-repeat shuffle with **R3** or **Ctrl+R** *(Beta)*.
+- No-repeat shuffle with **R3** or **Ctrl+R**.
 
 ### Graphics, camera & photo mode
 
 - Resolution, fullscreen, antialiasing, **Framerate** limiter (`Refresh rate`,
-  `60`–`240 FPS`, `Unlocked`, or custom cap *(Beta)*), and UI scale (25–100%)
+  `60`–`240 FPS`, `Unlocked`, or custom cap), and UI scale (25–100%)
   in the launcher and the in-game Graphics menu.
 - Free-look chase camera (**R3**), photo mode (**L3+R3** / **F9**), quick
   full-HUD/DOF/Bloom toggles (**Select/View**, **L3+A** / **F10**, **L3+X** /
-  **F11**) and a visual retention slider (**0–10**) *(Beta)*.
+  **F11**) and a visual retention slider (**0–10**).
 
 ![Photo mode with the HUD hidden and a free camera](docs/images/reriff-photo-mode.png)
 
@@ -52,25 +52,25 @@ leaderboards, ghosts and asset mods.
   your save.
 - Controls tab for controller, keyboard and hotkey remapping, an auto-close
   launcher option, and a popout **Updates…** window with Stable/Beta switching
-  and a release-notes preview *(Beta)*.
+  and a release-notes preview.
 
 ### Mods, custom cars & liveries
 
 - Folder-based mod loader (`mods/<name>/`, loose `assets/`, and `mods/.disabled`
   to turn mods off). See [how the mod loader works](https://github.com/Aftonstjarna/ReRiff/wiki/Mod-loader).
 - Launcher **Mods** tab to enable, disable, delete, and pre-compose mods before
-  launching the game *(Beta)*.
+  launching the game.
 - Automatic add-on custom car slots with missing-car fallbacks and unlock rules.
-- Multi-livery merging per car with per-car paint names *(Beta)*.
+- Multi-livery merging per car with per-car paint names.
 
 ### Progression & prestige
 
 - Opt-in isolated singleplayer save that keeps your original save untouched.
 - Prestige past level 40 (**Settings → Credits**) with coin multipliers and the
   **Re:Start** achievement.
-- Configurable paint discounts: the Stable `1.4.9` default (`legacy`) gives
-  10/20/25% up to a 30% cap; the Beta default (`interval`) gives 20% at level 10
-  up to 50% at level 40.
+- Configurable paint discounts: the default (`interval`) gives 20% at level 10
+  up to 50% at level 40; `legacy` (10/20/25% up to a 30% cap) remains
+  configurable.
 
 ### Scrobbling & languages
 
@@ -79,7 +79,7 @@ leaderboards, ghosts and asset mods.
 
 ![ReRiff launcher — server settings](docs/images/Launcher-main.png)
 
-Launcher screenshots from a beta build; the current stable release is **1.4.9**.
+Launcher screenshots from **1.5.0**.
 Hover over checkboxes for explanations.
 
 | Graphics | Controls |
@@ -146,7 +146,7 @@ Stable/Beta switch and the release-notes preview.
 
 In the music picker, press **Ctrl+F** or **Xbox Y** to search, including music you
 haven't imported. **Esc/B** clears search before leaving the picker. Press **R3**
-or **Ctrl+R** to shuffle without repeats *(Beta)*.
+or **Ctrl+R** to shuffle without repeats.
 
 ![Music search in the picker](docs/images/reriff-music-search.png)
 
@@ -166,10 +166,10 @@ with the default balance settings:
 - Permanent levels continue beyond 40, costing 250,000,000 XP per extra level.
 - Race and creator coin rewards start at ×1, then become ×2 after one prestige,
   ×3 after two, and so on.
-- Coin-priced paint packs receive permanent-level discounts. The Beta default
+- Coin-priced paint packs receive permanent-level discounts. The default
   (`interval`) gives 20% at level 10, then another five percentage points every
-  five levels, reaching 50% at level 40; the Stable `1.4.9` default (`legacy`)
-  gives 10/20/25% up to a 30% cap.
+  five levels, reaching 50% at level 40; `legacy` gives 10/20/25% up to a 30%
+  cap.
 - After earning all 38 original in-game achievements, open **Settings → Credits**
   to confirm a prestige. This resets coins, cycle XP, progression unlocks and
   in-game achievements while retaining permanent XP/level, equipped car/paint,
@@ -183,7 +183,7 @@ Set it back to `0` to return to the original save; progress is not merged back.
 
 **Change the balance:** edit `[balance]` in that same file, then restart.
 
-The Beta (`1.5.0-beta`) default is interval mode:
+The default in `1.5.0` is interval mode:
 
 ```ini
 [balance]
@@ -195,15 +195,15 @@ discount_increase = 0.05
 discount_maximum = 0.50
 ```
 
-Stable `1.4.9` defaults to `discount_mode = legacy` (the original 10/20/25%
-curve, capped at 30%). Edit the existing section rather than adding a duplicate.
-Updates preserve custom values. See the
+To keep the earlier `1.4.9` curve (10/20/25% capped at 30%), set
+`discount_mode = legacy`. Edit the existing section rather than adding a
+duplicate. Updates preserve custom values. See the
 [progression and balance guide](https://github.com/Aftonstjarna/ReRiff/wiki/Progression-and-balance)
 for reward rates, prices, level settings and save precautions.
 
 Multiplayer progression is enabled by the **server operator**, with its own
 balance settings; your `singleplayer.ini` does not change server rules. The
-packaged server defaults to the Beta `interval` policy.
+packaged server defaults to the `interval` policy.
 
 ## Uninstall
 

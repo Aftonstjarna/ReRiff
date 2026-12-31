@@ -1,3 +1,20 @@
+# ReRiff 1.5.0 — Graphics, photo mode, Mods tab, faster startup & server hardening
+
+## In-game summary
+
+- New Framerate cap, free-look camera, photo mode, and visual retention.
+- Launcher Mods tab, Updates window, no-repeat shuffle, and faster boot.
+- Multi-livery cars, cleaner track visuals, and hardened server security.
+
+## Full release notes
+
+- **Graphics, camera & photo mode:** Add a **Framerate** limiter (`Refresh rate`, `60`–`240 FPS`, `Unlocked`, or custom cap) in both the launcher and the in-game Graphics menu while keeping animations and menu navigation smooth. Add a free-look chase camera (**R3**), free-fly Photo mode (**L3+R3** / **F9**), quick HUD/DOF/Bloom toggles, and a **Visual retention** slider (`0`–`10`). Use exact 3D building occluder bounds to hide road-crossing buildings without side pop-in or playable-road culling, clear broken walls, load track surfaces from the start on long tracks, fix unfocused borderless fullscreen black screens at startup, fix keyboard and D-Pad Left/Right focus loss on Graphics arrow selectors, and stabilize in-game audio decoding and FLAC sample-rate handling.
+- **Launcher, mods & startup speed:** Add a launcher **Mods** tab to enable, disable, delete, and pre-compose mods outside the game with cache reuse. Add a popout **Updates…** window with Stable/Beta channel switching, release-notes preview, and HTTPS-verified downloads. Fix overlapping controls across launcher tabs and tighten right-edge Controls spacing. Speed up startups on large music libraries with background pre-launch song sync, 30-day verified hash reuse, and bounded hashing concurrency. Support multi-livery merging per car while preserving custom car and paint names.
+- **Music picker & progression:** Switch shuffle (**R3** / **Ctrl+R**) to a no-repeat bag, restore **LB/RB** tab switching on chart and Recent Tracks screens, fix the permanent-level bar display, and set the default paint discount policy to `interval` mode (20% at level 10, +5% every five levels up to 50% at level 40; `legacy` remains configurable).
+- **Server & local LAN security:** Store user passwords as salted PBKDF2-SHA256 hashes (upgrading existing accounts on next login), redact credentials and tokens from queries and logs, protect `/admin` with loopback-only access or token/Basic authentication, validate storage/upload/batch paths strictly, serve uploads with sandboxed attachment headers, enforce 16 MiB request body limits plus batch/query/regex caps, rotate trace logs automatically, cap local-server ZIP extraction at 256 MiB, harden local-server process handling, and fall back cleanly on older servers without isolated progression checkpoints.
+
+> **AI Disclosure:** Parts of ReRiff's code, tooling, and documentation were developed with AI coding assistance and reviewed by the maintainer.
+
 # ReRiff 1.5.0-beta.13 — Launcher layout fixes, audio stability & server hardening
 
 ## In-game summary
