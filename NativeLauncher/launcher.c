@@ -361,10 +361,10 @@ static BOOL launch_game(void) {
     else _snwprintf(cache_note,512,L"Song cache: offline singleplayer; local only");
     cache_note[511]=0;log_message(cache_note);
     if(!song_cache_prepare(cache_key))log_message(L"Song cache: selected cache could not be prepared; using current cache.");
-    if(multiplayer)sync_cached_songs(ini,cache_base);
+    HANDLE sync_thread=multiplayer?sync_cached_songs_async(ini,cache_base):NULL;
     WCHAR command[CAP]; PROCESS_INFORMATION process;
-    if(!game_command(command)){wcscpy(message,L"The forwarded game command is too long.");finish_local_session(started_local);return FALSE;}
-    if (!spawn(command,FALSE,&process)) { wcscpy(message,L"Could not start Game.exe beside the launcher."); finish_local_session(started_local);return FALSE; }
+    if(!game_command(command)){sync_cached_songs_finish(sync_thread,TRUE);wcscpy(message,L"The forwarded game command is too long.");finish_local_session(started_local);return FALSE;}
+    if (!spawn(command,FALSE,&process)) {sync_cached_songs_finish(sync_thread,TRUE); wcscpy(message,L"Could not start Game.exe beside the launcher."); finish_local_session(started_local);return FALSE; }
     update_timing(L"launch to Game.exe spawn",launch_started);
     WCHAR event_name[96];restart_event_name(event_name,96,process.dwProcessId,FALSE);
     HANDLE restart=CreateEventW(NULL,TRUE,FALSE,event_name);
@@ -378,8 +378,10 @@ static BOOL launch_game(void) {
     BOOL again=restart&&WaitForSingleObject(restart,0)==WAIT_OBJECT_0;
     if(restart)CloseHandle(restart);
     CloseHandle(process.hProcess);
+    BOOL startup_sync_done=!sync_thread||WaitForSingleObject(sync_thread,0)==WAIT_OBJECT_0;
+    sync_cached_songs_finish(sync_thread,!startup_sync_done);
     if(!song_cache_commit(cache_key))log_message(L"Song cache: could not commit the selected cache.");
-    if(multiplayer)sync_cached_songs(ini,cache_base);
+    if(multiplayer&&startup_sync_done)sync_cached_songs(ini,cache_base);
     if(!closed){wcscpy(message,L"Could not wait for Game.exe to close.");finish_local_session(started_local);return FALSE;}
     if(!again){finish_local_session(started_local);return TRUE;}
     launch_started=GetTickCount64();

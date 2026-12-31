@@ -1,8 +1,8 @@
 /* Performance cache, not an integrity/security authority. Recheck opened-file
- * identity, size and timestamps; expire after one day even if metadata matches.
+ * identity, size and timestamps; expire after 30 days even if metadata matches.
  * Paths are hashed locally and never stored in this sidecar or sent to servers. */
 #define SONG_HASH_LIMIT 10000
-#define SONG_HASH_AGE (24ULL*60*60*10000000)
+#define SONG_HASH_AGE (30ULL*24*60*60*10000000)
 /* In-memory open-addressed index over the on-disk entries. The sidecar format
  * below is unchanged: this only makes a lookup O(1) instead of scanning up to
  * SONG_HASH_LIMIT records. Slots store entry index+1 so zero means empty. */

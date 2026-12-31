@@ -273,14 +273,31 @@ int main(void) {
     SetCapture(host);
     SendMessageW(host, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, TRUE), 0);
     CHECK(activation == WA_INACTIVE && GetCapture() != host);
+    HWND unfocused = CreateWindowW(fixture_class.lpszClassName, L"Foreground blocker",
+                                   WS_OVERLAPPEDWINDOW, 10, 10, 200, 150, NULL, NULL,
+                                   GetModuleHandleW(NULL), NULL);
+    CHECK(unfocused);
+    ShowWindow(unfocused, SW_SHOW);
+    SetForegroundWindow(unfocused);
+    CHECK(!IsIconic(host) && IsWindowVisible(host));
+    CHECK(!display_background_present());
+    DestroyWindow(unfocused);
     ShowWindow(host, SW_MINIMIZE);
     CHECK(IsIconic(host));
+    CHECK(display_background_present());
+    borderless_active = FALSE;
+    CHECK(!display_background_present());
+    borderless_active = TRUE;
     WindowState minimized = capture_window(host);
     display_style();
     CHECK(IsIconic(host));
     WindowState still_minimized = capture_window(host);
     CHECK(EqualRect(&minimized.rect, &still_minimized.rect));
     ShowWindow(host, SW_RESTORE);
+    ShowWindow(host, SW_HIDE);
+    CHECK(display_background_present());
+    ShowWindow(host, SW_SHOW);
+    CHECK(!display_background_present());
     display_style();
     borderless_active = FALSE;
     worker = CreateThread(NULL, 0, restore_from_worker, &original, 0, NULL);

@@ -276,6 +276,14 @@ typedef struct {
     volatile LONG next;
     LONG count;
 } SongHashBatch;
+static volatile LONG song_sync_cancel;
+static DWORD song_hash_workers_for(LONG misses, DWORD cpus) {
+    if (misses <= 0) return 0;
+    DWORD workers = cpus ? cpus : 1;
+    if (workers > 4) workers = 4;
+    if ((LONG)workers > misses) workers = (DWORD)misses;
+    return workers;
+}
 /* Each worker owns its HCRYPTPROV: CryptHashData is not safe to share across
  * threads, and CRYPT_VERIFYCONTEXT acquisition is cheap. Phase A keeps the
  * shared provider for path keys single-threaded; Phase C stores single-threaded. */
@@ -283,8 +291,13 @@ static DWORD WINAPI song_hash_worker(void *arg) {
     SongHashBatch *batch=(SongHashBatch*)arg;
     HCRYPTPROV provider=0;
     CryptAcquireContextW(&provider,NULL,NULL,PROV_RSA_AES,CRYPT_VERIFYCONTEXT);
+    BYTE *heap_block=(BYTE*)malloc(262144);
+    BYTE fallback_block[65536];
+    BYTE *block=heap_block?heap_block:fallback_block;
+    DWORD block_size=heap_block?262144:(DWORD)sizeof(fallback_block);
     WCHAR name[CAP];
     for(;;){
+        if(InterlockedCompareExchange(&song_sync_cancel,0,0))break;
         LONG i=InterlockedIncrement(&batch->next)-1;
         if(i>=batch->count)break;
         SongJob *job=batch->jobs+i;
@@ -292,14 +305,15 @@ static DWORD WINAPI song_hash_worker(void *arg) {
         if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,job->path,-1,name,CAP))continue;
         HANDLE file=CreateFileW(name,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
         if(file==INVALID_HANDLE_VALUE)continue;
-        BYTE digest[32],block[65536];DWORD count=0,size=sizeof(digest);
+        BYTE digest[32];DWORD count=0,size=sizeof(digest);
         LARGE_INTEGER before_size,after_size;FILETIME before_time,after_time;
         HCRYPTHASH hash=0;BOOL ok=FALSE;
         if(provider&&GetFileSizeEx(file,&before_size)&&GetFileTime(file,NULL,NULL,&before_time)
            &&CryptCreateHash(provider,CALG_SHA_256,0,0,&hash)){
             BOOL reading=TRUE;
             for(;;){
-                if(!ReadFile(file,block,sizeof(block),&count,NULL)){reading=FALSE;break;}
+                if(InterlockedCompareExchange(&song_sync_cancel,0,0)){reading=FALSE;break;}
+                if(!ReadFile(file,block,block_size,&count,NULL)){reading=FALSE;break;}
                 if(!count)break;
                 if(!CryptHashData(hash,block,count,0)){reading=FALSE;break;}
             }
@@ -314,15 +328,14 @@ static DWORD WINAPI song_hash_worker(void *arg) {
         CloseHandle(file);
         if(ok)job->done=TRUE;
     }
+    free(heap_block);
     if(provider)CryptReleaseContext(provider,0);
     return 0;
 }
 static void song_hash_misses(SongJob *jobs,LONG total,LONG misses){
     if(misses<=0)return;
     SYSTEM_INFO info;GetSystemInfo(&info);
-    DWORD workers=info.dwNumberOfProcessors;if(!workers)workers=1;
-    if(workers>16)workers=16;
-    if((LONG)workers>misses)workers=(DWORD)misses;
+    DWORD workers=song_hash_workers_for(misses,info.dwNumberOfProcessors);
     SongHashBatch batch={jobs,0,total};
     HANDLE *threads=(HANDLE*)malloc(sizeof(HANDLE)*workers);
     if(!threads){song_hash_worker(&batch);return;}
@@ -337,28 +350,21 @@ static void song_hash_misses(SongJob *jobs,LONG total,LONG misses){
     free(threads);
 }
 
-static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
+static BOOL song_sync_config_ok(const WCHAR *config) {
     WCHAR networking[32];
     GetPrivateProfileStringW(L"server",L"networking_enabled",L"true",networking,32,config);
-    if(!_wcsicmp(networking,L"false")||!_wcsicmp(networking,L"no")||!wcscmp(networking,L"0"))return;
+    if(!_wcsicmp(networking,L"false")||!_wcsicmp(networking,L"no")||!wcscmp(networking,L"0"))return FALSE;
     WCHAR timeout_value[64],*timeout_end;
     GetPrivateProfileStringW(L"server",L"timeout_seconds",L"5",timeout_value,64,config);
     double seconds=wcstod(timeout_value,&timeout_end);
     while(*timeout_end==' '||*timeout_end=='\t')timeout_end++;
-    if(*timeout_end||!(seconds>0&&seconds<=60))return;
+    if(*timeout_end||!(seconds>0&&seconds<=60))return FALSE;
     song_timeout=(DWORD)(seconds*1000);
-    WCHAR cachepath[CAP],appdata[MAX_PATH];
-    if(FAILED(SHGetFolderPathW(NULL,CSIDL_APPDATA,NULL,SHGFP_TYPE_CURRENT,appdata)))return;
-    _snwprintf(cachepath,CAP,L"%ls\\Octane\\DAT\\cache.bin",appdata);cachepath[CAP-1]=0;
-    HANDLE file=CreateFileW(cachepath,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
-    if(file==INVALID_HANDLE_VALUE)return;
-    DWORD size=GetFileSize(file,NULL),read=0;
-    if(size<16||size>16*1024*1024){CloseHandle(file);return;}
-    char *cache=(char*)malloc(size);
-    if(!cache){CloseHandle(file);return;}
-    BOOL loaded=ReadFile(file,cache,size,&read,NULL)&&read==size;CloseHandle(file);
-    DWORD header[4];if(loaded)memcpy(header,cache,16);
-    if(!loaded||header[0]!=1128350512||header[1]!=19||header[3]!=18||header[2]>10000){free(cache);return;}
+    return TRUE;
+}
+static void sync_cached_songs_snapshot(const WCHAR *config,const WCHAR *selected,char *cache,DWORD size,const WCHAR *appdata) {
+    DWORD header[4];memcpy(header,cache,16);
+    if(header[0]!=1128350512||header[1]!=19||header[3]!=18||header[2]>10000){free(cache);return;}
     ULONGLONG sync_started=GetTickCount64();
     WCHAR sidecar[CAP];_snwprintf(sidecar,CAP,L"%ls\\Octane\\DAT\\ReRiff-song-hashes.bin",appdata);sidecar[CAP-1]=0;
     SongJob *jobs=(SongJob*)calloc(header[2]?header[2]:1,sizeof(SongJob));
@@ -391,13 +397,16 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     }
     /* Phase B (parallel): workers hash the misses on independent providers. */
     song_hash_misses(jobs,njobs,misses);
+    BOOL cancelled=InterlockedCompareExchange(&song_sync_cancel,0,0)!=0;
     /* Phase C (single-threaded): store new entries, count reads and build the
-     * JSON body in cache.bin order, exactly as the old single-pass loop did. */
+     * JSON body in cache.bin order, exactly as the old single-pass loop did.
+     * Persist completed hashes even when cancelled so partial progress is kept. */
     for(LONG j=0;j<njobs;j++){
         SongJob *job=jobs+j;
-        if(job->miss)song_hash_reads++;
+        if(job->miss&&job->done)song_hash_reads++;
         if(!job->done){skipped++;continue;}
         if(job->miss&&job->cacheable)song_hash_store(job->key,&job->identity,job->hex);
+        if(cancelled)continue;
         if(registered++)song_append(&body,",");
         song_append(&body,"{\"song_id\":");song_json(&body,job->song_id);
         song_append(&body,",\"sha256\":");song_json(&body,job->hex);
@@ -410,10 +419,12 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     song_hash_save();
     song_crypto_release();
     WCHAR timing[256];_snwprintf(timing,256,L"Timing: song hashing %llu ms; reused=%u read=%u",(unsigned long long)(GetTickCount64()-sync_started),song_hash_hits,song_hash_reads);log_message(timing);
-    if(valid&&registered){
+    if(cancelled){
+        log_message(L"Song identity sync: cancelled before registration; hashed entries saved.");
+    }else if(valid&&registered){
         /* Keep one WinHTTP session through probe and registration, allowing
          * connection/TLS reuse without caching server health or skipping the
-         * identity handshake that must finish before the game starts. */
+         * identity handshake. */
         HINTERNET session=WinHttpOpen(L"ReRiffSongSync/1",WINHTTP_ACCESS_TYPE_NO_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
         if(session)WinHttpSetTimeouts(session,song_timeout,song_timeout,song_timeout,song_timeout);
         WCHAR base[CAP],only[32];
@@ -437,4 +448,59 @@ static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
     free(body.data);
     _snwprintf(timing,256,L"Timing: song sync total %llu ms",(unsigned long long)(GetTickCount64()-sync_started));log_message(timing);
     free(song_hash_entries);song_hash_entries=NULL;free(song_hash_index);song_hash_index=NULL;song_hash_count=0;
+}
+static void sync_cached_songs(const WCHAR *config,const WCHAR *selected) {
+    if(!song_sync_config_ok(config))return;
+    WCHAR cachepath[CAP],appdata[MAX_PATH];
+    if(FAILED(SHGetFolderPathW(NULL,CSIDL_APPDATA,NULL,SHGFP_TYPE_CURRENT,appdata)))return;
+    _snwprintf(cachepath,CAP,L"%ls\\Octane\\DAT\\cache.bin",appdata);cachepath[CAP-1]=0;
+    char *cache=NULL;DWORD size=0;
+    if(!song_cache_read(cachepath,&cache,&size))return;
+    InterlockedExchange(&song_sync_cancel,0);
+    sync_cached_songs_snapshot(config,selected,cache,size,appdata);
+}
+typedef struct {
+    WCHAR config[CAP];
+    WCHAR selected[CAP];
+    WCHAR appdata[MAX_PATH];
+    char *cache;
+    DWORD size;
+} SongSyncAsync;
+static DWORD WINAPI song_sync_async_proc(void *arg) {
+    SongSyncAsync *task=(SongSyncAsync*)arg;
+    sync_cached_songs_snapshot(task->config,task->selected[0]?task->selected:NULL,task->cache,task->size,task->appdata);
+    free(task);
+    return 0;
+}
+static HANDLE sync_cached_songs_async(const WCHAR *config,const WCHAR *selected) {
+    if(!song_sync_config_ok(config))return NULL;
+    WCHAR cachepath[CAP],appdata[MAX_PATH];
+    if(FAILED(SHGetFolderPathW(NULL,CSIDL_APPDATA,NULL,SHGFP_TYPE_CURRENT,appdata)))return NULL;
+    _snwprintf(cachepath,CAP,L"%ls\\Octane\\DAT\\cache.bin",appdata);cachepath[CAP-1]=0;
+    char *cache=NULL;DWORD size=0;
+    if(!song_cache_read(cachepath,&cache,&size))return NULL;
+    SongSyncAsync *task=(SongSyncAsync*)calloc(1,sizeof(SongSyncAsync));
+    if(!task){
+        InterlockedExchange(&song_sync_cancel,0);
+        sync_cached_songs_snapshot(config,selected,cache,size,appdata);
+        return NULL;
+    }
+    wcsncpy(task->config,config,CAP-1);task->config[CAP-1]=0;
+    if(selected&&*selected){wcsncpy(task->selected,selected,CAP-1);task->selected[CAP-1]=0;}
+    wcsncpy(task->appdata,appdata,MAX_PATH-1);task->appdata[MAX_PATH-1]=0;
+    task->cache=cache;task->size=size;
+    InterlockedExchange(&song_sync_cancel,0);
+    HANDLE thread=CreateThread(NULL,0,song_sync_async_proc,task,0,NULL);
+    if(!thread){
+        song_sync_async_proc(task);
+        return NULL;
+    }
+    return thread;
+}
+static void sync_cached_songs_finish(HANDLE thread,BOOL cancel) {
+    if(!thread)return;
+    if(cancel)InterlockedExchange(&song_sync_cancel,1);
+    WaitForSingleObject(thread,INFINITE);
+    CloseHandle(thread);
+    InterlockedExchange(&song_sync_cancel,0);
 }

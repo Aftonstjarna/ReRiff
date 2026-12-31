@@ -68,7 +68,7 @@ static BOOL display_background_present(void) {
     HWND window = display_window();
     if (!IsWindow(window))
         return FALSE;
-    return IsIconic(window) || GetForegroundWindow() != window;
+    return IsIconic(window) || !IsWindowVisible(window);
 }
 typedef float *(__thiscall *PointerPositionFn)(void *, float *);
 static PointerPositionFn pointer_position_original;
