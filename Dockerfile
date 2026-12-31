@@ -1,4 +1,4 @@
-FROM docker.io/library/gcc:14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15 AS catalog-build
+FROM docker.io/library/gcc:15-bookworm@sha256:9ca91b05c7b07d2979f16413e8b2cd6ec8a7c80ffca4121ccab0aeba33f90460 AS catalog-build
 WORKDIR /src
 COPY ServerSync/ /src/
 RUN mkdir /out && g++ -std=c++17 -O2 -shared -fPIC -static-libstdc++ -static-libgcc \
