@@ -48,6 +48,25 @@ int main(void) {
     static WCHAR oversized[CAP];for(int i=0;i<CAP-1;i++)oversized[i]=L'x';
     LPWSTR too_long[]={L"ReRiff-Launcher.exe",game,oversized};
     CHECK(!parse_launcher_arguments(3,too_long,&skip,&selftest));
+    /* Direct shared-quoting round-trip through the Windows parser. The first
+     * token is the program name; the tricky values are later arguments because
+     * CommandLineToArgvW special-cases argv[0] under Wine. */
+    {
+        WCHAR built[CAP];
+        const WCHAR *pieces[]={L"program.exe",L"C:\\Games\\",L"space value",L"quote\"value",L"back\\\"slash",L"",L"音楽",L"--windowed"};
+        CHECK(rr_cmd_build(built,CAP,pieces,8));
+        int n;LPWSTR *round=CommandLineToArgvW(built,&n);
+        CHECK(round&&n==8);
+        for(int i=0;i<n;i++)CHECK(!wcscmp(round[i],pieces[i]));
+        LocalFree(round);
+        /* A buffer too small for the closing quote must refuse, never drop it. */
+        WCHAR tiny[12];size_t u=0;
+        CHECK(!rr_cmd_append_arg(tiny,12,&u,L"C:\\Games\\"));
+        /* Exact fit (12 characters plus terminator) yields the doubled quoting. */
+        WCHAR fit[13];size_t v=0;
+        CHECK(rr_cmd_append_arg(fit,13,&v,L"C:\\Games\\")&&v==12);
+        CHECK(!wcscmp(fit,L"\"C:\\Games\\\\\""));
+    }
     puts("PASS: Steam command forwarding, argument quoting/Unicode, skip aliases, and invalid-command refusal");
     return 0;
 }

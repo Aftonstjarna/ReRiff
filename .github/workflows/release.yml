@@ -20,18 +20,83 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RERIFF_RELEASE_CHANNEL: ${{ github.ref_name == 'reriff/experimental' && 'experimental' || 'stable' }}
+      RERIFF_RELEASE_DRAFT: ${{ inputs.draft || false }}
+      RERIFF_RELEASE_PUBLISH: ${{ inputs.publish == false && 'false' || 'true' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Verify release branch, version, rules, and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RERIFF_RELEASE_PUBLISH" != false ] && \
+             [[ "$GITHUB_REF_NAME" != "reriff/main" && "$GITHUB_REF_NAME" != "reriff/experimental" ]]; then
+            echo "Published releases must run from reriff/main or reriff/experimental (got $GITHUB_REF_NAME)."
+            exit 1
+          fi
+          version=$(cat VERSION)
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
+            echo 'Use X.X.X-beta.N for new prereleases; the old X.X.X-N scheme is retired.'
+            exit 1
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
+          if [[ "$version" == *-* && "$RERIFF_RELEASE_CHANNEL" != experimental ]]; then
+            echo 'Revision suffixes are reserved for experimental prereleases.'
+            exit 1
+          fi
+          python scripts/check_repo_rules.py
+          python packaging/release_notes.py --version "$version" >/dev/null
+          if gh release view "v$version" >/dev/null 2>&1; then
+            if [ "$RERIFF_RELEASE_PUBLISH" = false ]; then
+              echo 'Build-only run may rebuild an existing version without publishing.'
+            elif [ "$RERIFF_RELEASE_DRAFT" = true ]; then
+              echo 'A release already exists for this version; draft builds never overwrite it.'
+              exit 1
+            fi
+            if [ "$RERIFF_RELEASE_PUBLISH" != false ]; then
+              prerelease=$(gh release view "v$version" --json isPrerelease --jq .isPrerelease)
+              if [[ "$RERIFF_RELEASE_CHANNEL" != stable || "$prerelease" != true ]]; then
+                echo "An existing stable release cannot be overwritten; bump VERSION."
+                exit 1
+              fi
+              echo "The existing prerelease will be promoted only after all checks pass."
+            fi
+          fi
   launcher-checks:
+    needs: preflight
     uses: ./.github/workflows/launcher-checks.yml
+    with:
+      release: true
   client-checks:
+    needs: preflight
     uses: ./.github/workflows/client-checks.yml
+    with:
+      release: true
   windows-loader:
+    needs: preflight
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '8.0.x'
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
       - name: Test Windows local-server ownership and package installation
@@ -87,81 +152,57 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\build\routing-smoke\Tests.exe
           exit $LASTEXITCODE
-  release:
+
+  build-linux:
+    needs: preflight
     if: github.repository == 'Aftonstjarna/ReRiff'
-    needs: [windows-loader, launcher-checks, client-checks]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      RERIFF_RELEASE_CHANNEL: ${{ github.ref_name == 'reriff/experimental' && 'experimental' || 'stable' }}
-      RERIFF_RELEASE_DRAFT: ${{ inputs.draft || false }}
-      RERIFF_RELEASE_PUBLISH: ${{ inputs.publish == false && 'false' || 'true' }}
-    permissions:
-      contents: write
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/release-tools
+          key: release-tools-${{ runner.os }}-${{ hashFiles('packaging/fetch_release_tools.py') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/zig-global
+            ${{ runner.temp }}/zig-local
+          key: zig-${{ runner.os }}-${{ hashFiles('ExperimentalMenu/**', 'NativeLauncher/**', 'Shared/**') }}
+          restore-keys: zig-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            build/cjk-component
+            build/latin-component
+          key: font-packs-${{ hashFiles('packaging/fonts/release.json') }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '8.0.x'
-      - name: Verify release version is new
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$RERIFF_RELEASE_PUBLISH" != false ] && \
-             [[ "$GITHUB_REF_NAME" != "reriff/main" && "$GITHUB_REF_NAME" != "reriff/experimental" ]]; then
-            echo "Published releases must run from reriff/main or reriff/experimental (got $GITHUB_REF_NAME)."
-            exit 1
-          fi
-          version=$(cat VERSION)
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
-            echo 'Use X.X.X-beta.N for new prereleases; the old X.X.X-N scheme is retired.'
-            exit 1
-          fi
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
-          if [[ "$version" == *-* && "$RERIFF_RELEASE_CHANNEL" != experimental ]]; then
-            echo 'Revision suffixes are reserved for experimental prereleases.'
-            exit 1
-          fi
-          if gh release view "v$version" >/dev/null 2>&1; then
-            if [ "$RERIFF_RELEASE_DRAFT" = true ]; then
-              echo 'A release already exists for this version; draft builds never overwrite it.'
-              exit 1
-            fi
-            prerelease=$(gh release view "v$version" --json isPrerelease --jq .isPrerelease)
-            if [[ "$RERIFF_RELEASE_CHANNEL" != stable || "$prerelease" != true ]]; then
-              echo "An existing stable release cannot be overwritten; bump VERSION."
-              exit 1
-            fi
-            echo "The existing prerelease will be promoted only after all checks pass."
-          fi
-      - name: Fetch verified compiler and Windows Python
-        run: python packaging/fetch_release_tools.py --directory "$RUNNER_TEMP/release-tools"
-      - name: Verify Windows private Python bootstrap pins
-        run: python scripts/verify-python-runtime.py --archive "$RUNNER_TEMP/release-tools/python.zip"
-      - name: Build client helper
-        run: dotnet build ClientConfig/ClientConfig.csproj -c Release -o build
-      - name: Build client version header adapter
-        run: dotnet build NewsHeaders/NewsHeaders.csproj -c Release -o build
-      - name: Build local vanilla-install patcher
-        run: dotnet build Patcher/InstallerPatcher.csproj -c Release -o build/installer-patcher
+      - name: Fetch verified compiler
+        run: python packaging/fetch_release_tools.py --asset zig.tar.xz --directory "$RUNNER_TEMP/release-tools"
+      - name: Install artwork build dependency
+        run: python -m pip install --no-cache-dir Pillow==13.0.0
       - name: Build self-contained Linux patcher
         run: python scripts/build-linux-patcher.py
-      - name: Install artwork build dependency
-        run: python -m pip install Pillow==13.0.0
-      - name: Build native launcher, notification, and Windows setup
-        run: |
-          python scripts/build-windows-launcher.py --release --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
-          python scripts/verify-windows-manifests.py
       - name: Install Linux setup build dependencies
         timeout-minutes: 5
         run: |
-          # Bypass the hosted runner's failing Azure mirror redirector while
-          # retaining Ubuntu's signed package indexes and normal validation.
           sources="$RUNNER_TEMP/reriff-ubuntu.list"
           printf '%s\n' \
             'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' \
@@ -173,14 +214,14 @@ jobs:
       - name: Build and test native Linux setup
         run: |
           python scripts/build-linux-installer.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
+          python scripts/verify-binary-deps.py --elf build/ReRiff-Setup --max-glibc 2.28
           python scripts/test-linux-installer.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
-      - name: Build optional Windows Flask server package
-        run: |
-          python scripts/build-song-catalog.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
-          python scripts/build-windows-server.py
-          python -m unittest discover -s LinuxRuntime -p 'test_*.py' -v
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build optional Linux server AppImage
-        run: RERIFF_BUILD_ENGINE=docker bash scripts/build-linux-runtime.sh
+        env:
+          RERIFF_BUILD_ENGINE: docker
+          RERIFF_GHA_CACHE: '1'
+        run: bash scripts/build-linux-runtime.sh
       - name: Test native client and server without host Python, Podman or FUSE
         run: |
           python scripts/test_native_client.py --helper build/linux-patcher/Patcher
@@ -193,6 +234,158 @@ jobs:
           python scripts/test_mods_migration.py --host build/linux-patcher/Patcher
           python scripts/test_core_artwork.py --host build/linux-patcher/Patcher
           python scripts/test_font_packs.py --host build/linux-patcher/Patcher --cjk build/cjk-component/ReRiff-CJK.zip --latin build/latin-component/ReRiff-Latin.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-build-${{ github.sha }}
+          path: |
+            build/linux-patcher
+            build/linux-runtime
+            build/ReRiff-Setup
+            build/cjk-component
+            build/latin-component
+          retention-days: 7
+
+  build-server:
+    needs: preflight
+    if: github.repository == 'Aftonstjarna/ReRiff'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/release-tools
+          key: release-tools-${{ runner.os }}-${{ hashFiles('packaging/fetch_release_tools.py') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ runner.temp }}/zig-global
+            ${{ runner.temp }}/zig-local
+          key: zig-${{ runner.os }}-${{ hashFiles('ExperimentalMenu/**', 'NativeLauncher/**', 'Shared/**') }}
+          restore-keys: zig-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: build/windows-server/wheels
+          key: windows-wheels-${{ runner.os }}-${{ hashFiles('docker/requirements.txt') }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Fetch verified compiler
+        run: python packaging/fetch_release_tools.py --asset zig.tar.xz --directory "$RUNNER_TEMP/release-tools"
+      - name: Build server catalog
+        run: |
+          python scripts/build-song-catalog.py --zig "$RUNNER_TEMP/release-tools/zig-x86_64-linux-0.14.1/zig"
+          python scripts/verify-binary-deps.py --elf build/server-sync/libreriff-catalog.so build/server-sync/libreriff-news.so --max-glibc 2.28
+          python scripts/verify-binary-deps.py --pe build/server-sync/reriff-catalog.dll build/server-sync/reriff-news.dll
+      - name: Build optional Windows Flask server package
+        run: |
+          if compgen -G "build/windows-server/wheels/*.whl" >/dev/null; then
+            python scripts/build-windows-server.py --offline || python scripts/build-windows-server.py
+          else
+            python scripts/build-windows-server.py
+          fi
+          python -m unittest discover -s LinuxRuntime -p 'test_*.py' -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-server-${{ github.sha }}
+          path: |
+            build/windows-server
+            build/server-sync
+          retention-days: 7
+
+  package:
+    if: github.repository == 'Aftonstjarna/ReRiff'
+    needs: [preflight, windows-loader, launcher-checks, client-checks, build-linux, build-server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RERIFF_RELEASE_CHANNEL: ${{ github.ref_name == 'reriff/experimental' && 'experimental' || 'stable' }}
+      RERIFF_RELEASE_DRAFT: ${{ inputs.draft || false }}
+      RERIFF_RELEASE_PUBLISH: ${{ inputs.publish == false && 'false' || 'true' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/release-tools
+          key: release-tools-${{ runner.os }}-${{ hashFiles('packaging/fetch_release_tools.py') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Fetch verified Windows Python
+        run: python packaging/fetch_release_tools.py --asset python.zip --directory "$RUNNER_TEMP/release-tools"
+      - name: Verify Windows private Python bootstrap pins
+        run: python scripts/verify-python-runtime.py --archive "$RUNNER_TEMP/release-tools/python.zip"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-launcher-${{ github.sha }}
+          path: staging/launcher
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-client-${{ github.sha }}
+          path: staging/client
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: linux-build-${{ github.sha }}
+          path: staging/linux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-server-${{ github.sha }}
+          path: staging/server
+      - name: Stage build artifacts
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          launcher = Path('staging/launcher')
+          client = Path('staging/client')
+          linux = Path('staging/linux')
+          server = Path('staging/server')
+          build = Path('build')
+          build.mkdir(parents=True, exist_ok=True)
+          def first(root, name, directory=False):
+              matches = [p for p in root.rglob(name) if p.is_dir() == directory]
+              if not matches:
+                  raise SystemExit('Missing release artifact: ' + name)
+              return matches[0]
+          for name in ('ReRiff-Launcher.exe', 'ReRiff-Setup.exe', 'ReRiff-Updater.exe'):
+              shutil.copy2(first(launcher, name), build/name)
+          for name in ('ReRiff.ClientConfig.dll', 'ReRiff.NewsHeaders.dll', 'ReRiff.Notify.dll'):
+              shutil.copy2(first(client, name), build/name)
+          shutil.copy2(first(linux, 'ReRiff-Setup'), build/'ReRiff-Setup')
+          shutil.copytree(first(launcher, 'ui-assets', True), build/'ui-assets', dirs_exist_ok=True)
+          for name in ('linux-patcher', 'linux-runtime', 'cjk-component', 'latin-component'):
+              shutil.copytree(first(linux, name, True), build/name, dirs_exist_ok=True)
+          for name in ('windows-server', 'server-sync'):
+              shutil.copytree(first(server, name, True), build/name, dirs_exist_ok=True)
+          PY
+      - name: Build local vanilla-install patcher
+        run: dotnet build Patcher/InstallerPatcher.csproj -c Release -o build/installer-patcher
+      - name: Install artwork and server test dependencies
+        run: |
+          python -m pip install --no-cache-dir Pillow==13.0.0
+          python -m pip install --no-cache-dir -r docker/requirements.txt
       - name: Package Windows and Linux installers
         run: >-
           python packaging/build_release.py --local-patching
@@ -205,9 +398,6 @@ jobs:
           python -m unittest discover -s packaging -p test_core_artwork_bundle.py -v
           python -m unittest discover -s packaging -p test_helper_upgrade.py -v
           python -m unittest discover -s packaging -p test_linux_music.py -v
-      - name: Build server libraries and dependencies for News regression tests
-        run: |
-          python -m pip install -r docker/requirements.txt
       - name: Verify stable and numbered-prerelease News comparisons
         env:
           PYTHONNOUSERSITE: '1'
@@ -264,7 +454,7 @@ jobs:
           cd "dist/v$(cat VERSION)" && sha256sum -c SHA256SUMS
       - name: Retain checked packages without publishing
         if: github.event_name == 'workflow_dispatch' && !inputs.publish
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checked-release-packages
           path: dist/v*/*

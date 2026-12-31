@@ -43,10 +43,9 @@ namespace ReRiff {
         }
         internal static decimal DefaultDiscount(int mainLevel){
             if(mainLevel<0)throw new ArgumentOutOfRangeException("mainLevel");
-            if(mainLevel<10)return 0;if(mainLevel<20)return .10m;if(mainLevel<30)return .20m;
-            decimal gap=.05m;
-            for(int i=0,steps=Math.Min((mainLevel-30)/10,96);i<steps;i++)gap*=.5m;
-            return .30m-gap;
+            if(mainLevel<10)return 0;
+            int steps=(mainLevel-10)/5;
+            return Math.Min(.50m,.20m+steps*.05m);
         }
         internal static int PaintPrice(int nativePrice,int mainLevel,decimal scale){
             Rate(scale);if(nativePrice<0)throw new ArgumentOutOfRangeException("price");

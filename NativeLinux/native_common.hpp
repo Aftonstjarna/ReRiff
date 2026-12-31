@@ -1,6 +1,6 @@
 #pragma once
 #include "archive.hpp"
-#include "third_party/nlohmann/json.hpp"
+#include "../ServerSync/third_party/json.hpp"
 #include "track_math.hpp"
 #include <array>
 #include <filesystem>

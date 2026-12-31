@@ -8,12 +8,15 @@ static HWND progress_window,progress_label,progress_bar,progress_cancel;
 static HFONT progress_font;
 static volatile LONG progress_state;
 static LONG progress_last=-999;
+/* The popout update dialog redirects progress to itself while open. */
+static HWND update_progress_target;
 static BOOL progress_cancelled(void){return InterlockedCompareExchange(&progress_state,0,0)==1;}
 static inline BOOL progress_commit(void){return InterlockedCompareExchange(&progress_state,2,0)!=1;}
 static void progress_report(int stage,int percent){
     LONG value=stage*102+percent+1;
-    if((progress_window||progress_sink)&&InterlockedExchange(&progress_last,value)!=value)
-        PostMessageW(progress_window?progress_window:progress_sink,RERIFF_PROGRESS_EVENT,(WPARAM)stage,(LPARAM)percent);
+    HWND target=update_progress_target?update_progress_target:(progress_window?progress_window:progress_sink);
+    if(target&&InterlockedExchange(&progress_last,value)!=value)
+        PostMessageW(target,RERIFF_PROGRESS_EVENT,(WPARAM)stage,(LPARAM)percent);
 }
 static void progress_set_bar(HWND bar,int percent){
         LONG_PTR style=GetWindowLongPtrW(bar,GWL_STYLE);

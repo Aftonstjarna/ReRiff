@@ -22,6 +22,6 @@ int main(void){
     SendMessageW(update_details_window,WM_SIZE,0,MAKELPARAM(900,600));RECT rect;CHECK(GetWindowRect(edit,&rect)&&rect.right-rect.left==876&&rect.bottom-rect.top==576);
     DestroyWindow(update_details_window);CHECK(!update_details_window);HeapFree(GetProcessHeap(),0,out);
     path(file,L"localserver\\update-details.ini");DeleteFileW(file);path(file,L"localserver");CHECK(RemoveDirectoryW(file));
-    path(file,L"update.log");DeleteFileW(file);path(file,L"failure");DeleteFileW(file);DeleteFileW(ini);CHECK(RemoveDirectoryW(folder));
+    path(file,L"update.log");DeleteFileW(file);path(file,L"failure");DeleteFileW(file);DeleteFileW(ini);path(file,L"client.ini");DeleteFileW(file);CHECK(RemoveDirectoryW(folder));
     puts("PASS: readable temporary errors, UTF-8/UTF-16 tails, bounded read-only resizable viewer, and no logs created when logging is off.");return 0;
 }

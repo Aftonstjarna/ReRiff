@@ -50,7 +50,14 @@ int main(void){
     CHECK(write_bytes(cache,"broken"));CHECK(!update_check_recent());CHECK(DeleteFileW(cache));CHECK(RemoveDirectoryW(local));
     path(cache,L"hashes.bin");CHECK(DeleteFileW(cache));CHECK(RemoveDirectoryW(folder));
     free(song_hash_entries);
+    CHECK(SONG_HASH_AGE==30ULL*24*60*60*10000000);
+    CHECK(song_hash_workers_for(0,16)==0);
+    CHECK(song_hash_workers_for(2,16)==2);
+    CHECK(song_hash_workers_for(256,16)==4);
+    CHECK(song_hash_workers_for(10,0)==1);
     /* Keep the complete sync path compiled, without network or user cache access. */
     (void)sync_cached_songs;
-    puts("PASS persistent hash reuse; changed size/time; expiry/clock rollback; missing/corrupt files; manual/forced/channel update bypass");return 0;
+    (void)sync_cached_songs_async;
+    (void)sync_cached_songs_finish;
+    puts("PASS persistent hash reuse; changed size/time; 30-day expiry/clock rollback; worker cap; missing/corrupt files; manual/forced/channel update bypass");return 0;
 }

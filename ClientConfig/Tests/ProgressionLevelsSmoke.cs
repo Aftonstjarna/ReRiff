@@ -47,6 +47,8 @@ class ProgressionLevelsSmoke {
         Check(b.MainLevelFill(20)==.5f&&b.MainLevelFill(41.5m)==.5f,"Native pre-40 fill and uncapped post-40 next-level fill");
         b.MainLevelCap=100;Check(b.MainLevelFill(50)==.5f&&b.MainLevelFill(100)==1,"Configured-cap native fill ratio");
         var defaults=new ProgressionBalance();
+        var legacy=new ProgressionBalance();legacy.IntervalDiscount=false;
+        Check(defaults.IntervalDiscount&&defaults.Discount(10)==.20m&&defaults.Discount(40)==.50m,"Default policy is interval 20/5/50");
         var parsed=ProgressionBalance.Parse(new Dictionary<string,string>{{"main_level_cap","100"},{"main_level_xp_step","250000000"},{"main_level_xp_growth","1.1"}});
         Check(parsed.MainLevelCap==100&&parsed.MainLevelXpStep==250000000&&parsed.MainLevelXpGrowth==1.1m,"INI curve settings parsed");
         Check(parsed.Revision!=defaults.Revision,"Curve settings included in balance revision");
@@ -69,7 +71,7 @@ class ProgressionLevelsSmoke {
             Check(ProgressionRewards.PaintPrice(3,15,1)==2&&ProgressionRewards.PaintPrice(1,40,1)==1
                 &&ProgressionRewards.PaintPrice(0,40,1)==0,"Rounding and paid/free pack boundaries preserved");
         }finally{ProgressionBalance.Current=oldPolicy;}
-        Check(b.Revision!=defaults.Revision,"Interval settings included in balance revision");
+        Check(b.Revision!=legacy.Revision,"Interval settings included in balance revision");
         string revision=b.Revision;custom["discount_start"]="0.200";custom["discount_increase"]="0.050";
         Check(ProgressionBalance.Parse(custom).Revision==revision,"Equivalent fractions preserve revision");
         custom["discount_level_10"]="invalid overridden value";
@@ -80,8 +82,8 @@ class ProgressionLevelsSmoke {
             Check(refused,"Invalid interval policy refused: "+pair.Item1);
         }
         b=ProgressionBalance.Parse(new Dictionary<string,string>{{"discount_mode"," "}});
-        Check(b.Revision==defaults.Revision,"Legacy balance revision preserved");
-        foreach(int level in new[]{0,9,10,19,20,29,30,39,40,50,100})Check(b.Discount(level)==defaults.Discount(level),"Legacy discount compatibility");
+        Check(b.Revision==legacy.Revision,"Legacy balance revision preserved");
+        foreach(int level in new[]{0,9,10,19,20,29,30,39,40,50,100})Check(b.Discount(level)==legacy.Discount(level),"Legacy discount compatibility");
         custom.Remove("discount_level_10");custom["discount_start_level"]="0";custom["discount_interval"]="3";
         b=ProgressionBalance.Parse(custom);Check(b.Discount(0)==.20m&&b.Discount(2)==.20m&&b.Discount(3)==.25m,"Starting at zero with arbitrary interval");
         custom["discount_start_level"]="17";custom["discount_increase"]="0";

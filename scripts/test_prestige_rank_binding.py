@@ -21,15 +21,15 @@ def read(rva, size):
     raise AssertionError('Original RVA outside raw sections')
 source = (ROOT/'ExperimentalMenu/progression_rank.h').read_text()
 managed = (ROOT/'ClientConfig/ProgressionRank.cs').read_text()
-rva = int(re.search(r'BYTE \*method=base\+(0x[0-9a-f]+)', source)[1], 16)
+rva = int(re.search(r'BYTE \*method\s*=\s*base\s*\+\s*(0x[0-9a-f]+)', source)[1], 16)
 assert rva == 0x2cbdac
 header = read(rva, 12)
 flags, stack, size, locals_token = struct.unpack('<HHII', header)
 assert flags == 0x3003 and stack == 3 and size == 160 and locals_token == 0
 code = read(rva+12, size)
 for name, expected in [('progression_rank_header',header),('progression_rank_body',code)]:
-    values = re.search(r'\b'+name+r'\[\]=\{([^}]+)\}', source)[1]
-    assert bytes(int(x.strip(),0) for x in values.split(',')) == expected
+    values = re.search(r'\b'+name+r'\[\]\s*=\s*\{([^}]+)\}', source)[1]
+    assert bytes(int(x.strip(),0) for x in values.split(',') if x.strip()) == expected
 assert bytes.fromhex(re.search(r'OriginalHex="([0-9a-f]+)"', managed)[1]) == code
 for start, ident, level, call in [(0,10,5,0x10),(0x27,11,10,0x37),(0x4f,12,15,0x5f),(0x77,13,20,0x87)]:
     assert code[start:start+7] == bytes.fromhex('7eb10d00041f')+bytes([ident])

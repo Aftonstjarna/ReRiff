@@ -1,21 +1,20 @@
 /* Optional Linux backend. Only the server AppImage contains Python. */
 static BOOL linux_server_action(const WCHAR *action){
     WCHAR bridge[CAP],host_bridge[CAP],root[CAP],host_root[CAP],system[CAP],command[CAP];
-    WCHAR result[CAP],host_result[CAP],temporary[CAP],asset[CAP]=L"",host_asset[CAP]=L"",hash_w[65]=L"";
+    WCHAR work[CAP],result[CAP],host_result[CAP],staging[CAP],asset[CAP]=L"",host_asset[CAP]=L"",hash_w[65]=L"";
     path(bridge,L"localserver\\ReRiff-ClientHost");
     if(GetFileAttributesW(bridge)==INVALID_FILE_ATTRIBUTES){wcscpy(message,L"The native Linux client helper is missing. Install the complete Linux client package.");return FALSE;}
     path(bridge,L"localserver\\linux-runtime.sh");path(root,L"localserver");
     if(GetFileAttributesW(bridge)==INVALID_FILE_ATTRIBUTES){wcscpy(message,L"The native Linux client helper is missing. Install the complete Linux client package.");return FALSE;}
     if(!update_host_path(bridge,host_bridge)||!update_host_path(root,host_root))return FALSE;
-    if(!GetTempPathW(CAP,temporary)||!GetTempFileNameW(temporary,L"rrl",0,result))return FALSE;DeleteFileW(result);
-    if(!update_host_path(result,host_result))return FALSE;
+    if(!rr_staging_root(staging,CAP)||!rr_create_unique_dir(staging,L"localserver",work,CAP))return FALSE;
+    _snwprintf(result,CAP,L"%ls\\result.ini",work);result[CAP-1]=0;
+    if(!update_host_path(result,host_result)){rr_remove_tree(work);return FALSE;}
     if(!wcscmp(action,L"install")){
-        WCHAR work[CAP],sums[CAP],url[CAP];char expected[65]="",line[1024],listed[512],sum[65];
-        if(!GetTempFileNameW(temporary,L"rra",0,work))return FALSE;
-        DeleteFileW(work);if(!CreateDirectoryW(work,NULL))return FALSE;
+        WCHAR sums[CAP],url[CAP];char expected[65]="",line[1024],listed[512],sum[65];
         _snwprintf(sums,CAP,L"%ls\\SHA256SUMS",work);
         HINTERNET session=InternetOpenW(L"ReRiffLocalServer/" RERIFF_VERSION,INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
-        if(!session)return FALSE;
+        if(!session){rr_remove_tree(work);return FALSE;}
         DWORD limit=30000;InternetSetOptionW(session,INTERNET_OPTION_CONNECT_TIMEOUT,&limit,sizeof(limit));
         InternetSetOptionW(session,INTERNET_OPTION_RECEIVE_TIMEOUT,&limit,sizeof(limit));
         _snwprintf(url,CAP,L"https://github.com/Aftonstjarna/ReRiff/releases/download/v%ls/SHA256SUMS",RERIFF_WIDE_LITERAL(RERIFF_VERSION));
@@ -26,15 +25,21 @@ static BOOL linux_server_action(const WCHAR *action){
         _snwprintf(url,CAP,L"https://github.com/Aftonstjarna/ReRiff/releases/download/v%ls/ReRiff-Server-x86_64.AppImage",RERIFF_WIDE_LITERAL(RERIFF_VERSION));
         ok=ok&&*expected&&update_download(session,url,asset,256*1024*1024)&&update_digest(asset,expected);
         InternetCloseHandle(session);DeleteFileW(sums);
-        if(!ok){DeleteFileW(asset);RemoveDirectoryW(work);wcscpy(message,L"Could not download a verified local-server AppImage for this client release. See logs/ReRiff-launcher.log.");return FALSE;}
-        if(!update_host_path(asset,host_asset))return FALSE;
+        if(!ok){rr_remove_tree(work);wcscpy(message,L"Could not download a verified local-server AppImage for this client release. See logs/ReRiff-launcher.log.");return FALSE;}
+        if(!update_host_path(asset,host_asset)){rr_remove_tree(work);return FALSE;}
         MultiByteToWideChar(CP_UTF8,0,expected,-1,hash_w,65);
     }
     GetSystemDirectoryW(system,CAP);
-    if(*asset)_snwprintf(command,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" server-control %ls --root \"%ls\" --result \"%ls\" --asset \"%ls\" --sha256 %ls",system,host_bridge,action,host_root,host_result,host_asset,hash_w);
-    else _snwprintf(command,CAP,L"\"%ls\\start.exe\" /wait /unix /bin/sh \"%ls\" server-control %ls --root \"%ls\" --result \"%ls\"",system,host_bridge,action,host_root,host_result);
-    command[CAP-1]=0;PROCESS_INFORMATION process;
-    if(!spawn(command,TRUE,&process)){wcscpy(message,L"Could not start the bundled Linux helper.");return FALSE;}
+    WCHAR start[CAP];_snwprintf(start,CAP,L"%ls\\start.exe",system);start[CAP-1]=0;
+    if(*asset){
+        const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host_bridge,L"server-control",action,L"--root",host_root,L"--result",host_result,L"--asset",host_asset,L"--sha256",hash_w};
+        if(!rr_cmd_build(command,CAP,tokens,15)){rr_remove_tree(work);wcscpy(message,L"The bundled Linux helper command is too long.");return FALSE;}
+    }else{
+        const WCHAR *tokens[]={start,L"/wait",L"/unix",L"/bin/sh",host_bridge,L"server-control",action,L"--root",host_root,L"--result",host_result};
+        if(!rr_cmd_build(command,CAP,tokens,11)){rr_remove_tree(work);wcscpy(message,L"The bundled Linux helper command is too long.");return FALSE;}
+    }
+    PROCESS_INFORMATION process;
+    if(!spawn(command,TRUE,&process)){rr_remove_tree(work);wcscpy(message,L"Could not start the bundled Linux helper.");return FALSE;}
     CloseHandle(process.hThread);CloseHandle(process.hProcess);
     ULONGLONG deadline=GetTickCount64()+90000;
     while(GetFileAttributesW(result)==INVALID_FILE_ATTRIBUTES&&GetTickCount64()<deadline)Sleep(100);
@@ -42,7 +47,6 @@ static BOOL linux_server_action(const WCHAR *action){
     if(!wcscmp(value,L"running"))local_server_state=2;else if(!wcscmp(value,L"stopped"))local_server_state=1;else if(!wcscmp(value,L"uninstalled"))local_server_state=0;
     GetPrivateProfileStringW(L"result",L"address",L"http://127.0.0.1:5144",local_server_address,128,result);
     GetPrivateProfileStringW(L"result",L"message",L"The Linux helper did not report completion. See logs/ReRiff-localserver.log.",message,1024,result);
-    GetPrivateProfileStringW(L"result",L"ok",L"false",value,64,result);DeleteFileW(result);
-    if(*asset){DeleteFileW(asset);WCHAR *slash=wcsrchr(asset,L'\\');if(slash){*slash=0;RemoveDirectoryW(asset);}}
-    return !wcscmp(value,L"true");
+    GetPrivateProfileStringW(L"result",L"ok",L"false",value,64,result);
+    rr_remove_tree(work);return !wcscmp(value,L"true");
 }

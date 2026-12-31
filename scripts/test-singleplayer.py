@@ -19,7 +19,7 @@ def run(command):
 
 run(['mcs', '-sdk:4', '-target:library', '-keyfile:Managed/ReRiff.snk',
      '-r:System.Web.Extensions', '-out:'+str(output/'ReRiff.ClientConfig.dll'),
-     'ClientConfig/ClientConfig.cs', 'ClientConfig/Singleplayer.cs', 'ClientConfig/NativeReelBridge.cs'])
+     'ClientConfig/ClientConfig.cs', 'ClientConfig/Singleplayer.cs', 'ClientConfig/NativeReelBridge.cs', 'ClientConfig/TempoTrace.cs', 'ClientConfig/SectionTrace.cs'])
 run(['mcs', '-r:'+str(output/'ReRiff.ClientConfig.dll'),
      '-out:'+str(output/'RoutingSmoke.exe'), 'ClientConfig/Tests/RoutingSmoke.cs'])
 run(['mono', str(output/'RoutingSmoke.exe')])

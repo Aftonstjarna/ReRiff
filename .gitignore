@@ -21,3 +21,10 @@ server.env
 # Local Last.fm application/account credentials and listening queue.
 client.ini
 lastfm-queue.json
+
+# Local tool caches and agent state.
+.nuget/
+.dotnet/
+.local/
+.cache/
+.codex/

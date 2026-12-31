@@ -1,8 +1,8 @@
 # Third-party source
 
-`nlohmann/json.hpp` is the unmodified single-header distribution of
-[nlohmann/json v3.11.3](https://github.com/nlohmann/json/tree/v3.11.3).
-Its MIT license is retained as `nlohmann/LICENSE.MIT`.
+[nlohmann/json v3.11.3](https://github.com/nlohmann/json/tree/v3.11.3) (`json.hpp`)
+and its MIT license are shared from `../ServerSync/third_party/json.hpp` and
+`../ServerSync/third_party/LICENSE.MIT` rather than duplicated here.
 
 SDL headers are system-provided or fetched separately into ignored build output
 by `scripts/setup-native-sdl.sh`, which verifies the pinned archive checksum and

@@ -13,10 +13,10 @@ class ProgressionRewardsSmoke {
         Check(ProgressionRewards.Coins(Int32.MaxValue,1,UInt32.MaxValue,1000000m,1000000m,null)==Int32.MaxValue-1,"Extreme multiplication saturates without decimal overflow");
         Check(ProgressionRewards.Coins(100,Int32.MaxValue,0,0m,0m,null)==0,"No destination room");
         Check(ProgressionRewards.CycleXp(100,0,1m)==100&&ProgressionRewards.CycleXp(100,1999999999,1000000m)==1,"Cycle XP native cap enforced before addition");
-        int[] levels={0,9,10,19,20,29,30,40,50};decimal[] rates={0,0,.10m,.10m,.20m,.20m,.25m,.275m,.2875m};
+        int[] levels={0,9,10,19,20,29,30,40,50};decimal[] rates={0,0,.20m,.25m,.30m,.35m,.40m,.50m,.50m};
         for(int i=0;i<levels.Length;i++)Check(ProgressionRewards.DefaultDiscount(levels[i])==rates[i],"Discount milestone");
-        Check(ProgressionRewards.DefaultDiscount(Int32.MaxValue)<=.30m,"Diminishing discount bounded and terminates");
-        Check(ProgressionRewards.PaintPrice(1000,30,1m)==750&&ProgressionRewards.PaintPrice(0,30,1m)==0,"Discounted and free pack prices");
+        Check(ProgressionRewards.DefaultDiscount(Int32.MaxValue)<=.50m,"Interval discount bounded and terminates");
+        Check(ProgressionRewards.PaintPrice(1000,30,1m)==600&&ProgressionRewards.PaintPrice(0,30,1m)==0,"Discounted and free pack prices");
         Check(ProgressionRewards.PaintPrice(1,40,0m)==1&&ProgressionRewards.PaintPrice(Int32.MaxValue,0,1000000m)==Int32.MaxValue,"Paid minimum and upper bound");
         for(uint count=0;count<5;count++){
             int[] parts=ProgressionRewards.RaceCoins(180,100,1000,count);

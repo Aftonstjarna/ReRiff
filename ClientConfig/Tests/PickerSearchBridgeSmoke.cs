@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -25,7 +26,27 @@ class PickerSearchBridgeSmoke {
     static object Song(string path,string title){return Activator.CreateInstance(songType,instance,null,new object[]{"hst:"+path,"id",title,"Artist"},null);}
     static void Set(object obj,string name,object value){obj.GetType().GetField(name,instance).SetValue(obj,value);}
     static int Dispatch(int op,IntPtr menu,string text,int arg){IntPtr p=text==null?IntPtr.Zero:Marshal.StringToHGlobalUni(text);try{return (int)bridge.GetMethod("Dispatch",fields).Invoke(null,new object[]{op,menu,p,arg});}finally{if(p!=IntPtr.Zero)Marshal.FreeHGlobal(p);}}
+    static void ShuffleChecks(){
+        Type shuffle=typeof(ReRiff.ClientConfig).Assembly.GetType("ReRiff.PickerShuffle",true);
+        MethodInfo refill=shuffle.GetMethod("Refill",fields),signature=shuffle.GetMethod("Signature",fields);
+        Check(refill!=null&&signature!=null,"Shuffle helper available");
+        var paths=new List<string>{"a","b","c","d"};var bag=new List<string>();var rng=new Random(1234);
+        ulong first=(ulong)signature.Invoke(null,new object[]{paths});
+        Check(first==(ulong)signature.Invoke(null,new object[]{new List<string>{"a","b","c","d"}}),"Shuffle signature is deterministic");
+        Check(first!=(ulong)signature.Invoke(null,new object[]{new List<string>{"a","b","c","e"}}),"Shuffle signature changes with the folder");
+        for(int cycle=0;cycle<64;cycle++){
+            refill.Invoke(null,new object[]{bag,paths,rng,"d"});
+            Check(bag.Count==3,"Shuffle bag excludes the last track");
+            var set=new HashSet<string>(bag);
+            Check(set.Count==3&&set.Contains("a")&&set.Contains("b")&&set.Contains("c")&&!set.Contains("d"),"Shuffle bag is a permutation of the other tracks");
+        }
+        refill.Invoke(null,new object[]{bag,new List<string>{"a"},rng,"a"});
+        Check(bag.Count==1&&bag[0]=="a","Single-track shuffle repeats");
+        refill.Invoke(null,new object[]{bag,new List<string>{"a","b"},rng,"b"});
+        Check(bag.Count==1&&bag[0]=="a","Two-track shuffle avoids the last");
+    }
     static void Main(){
+        ShuffleChecks();
         Bind("wideCtor","Ctor");Bind("wideDtor","Dtor");Bind("narrowCtor","NarrowCtor");Bind("narrowDtor","Dtor");Bind("vectorDtor","VectorDtor");Bind("push","Push");Bind("swap","Swap");Bind("rebuild","Rebuild");Bind("visibility","Rebuild");Bind("shortPath","ConvertPath");Bind("selected","Selected");Bind("rememberFolder","RememberFolder");Bind("saveGame","SaveGame");
         IntPtr menu=Memory(512),entry=Memory(28),text=Marshal.StringToHGlobalUni("original-folder");string path=Path.GetTempFileName();
         try {
@@ -62,7 +83,7 @@ class PickerSearchBridgeSmoke {
             Check(Dispatch(3,menu,null,0)==1&&bridge.GetField("current",fields).GetValue(null)==null,"Close releases session");
             Check(Dispatch(2,menu,null,0)==-2,"Closed callback refused");
             VectorDtor(IntPtr.Add(menu,276));Check(allocations==0,"All simulated native string ownership balanced");
-            Console.WriteLine("PASS: {0} search bridge ownership, empty result, restore, conversion and lifecycle checks (native UI mocked)",checks);
+            Console.WriteLine("PASS: {0} search bridge ownership, shuffle bag, empty result, restore, conversion and lifecycle checks (native UI mocked)",checks);
         }finally{File.Delete(path);Marshal.FreeHGlobal(menu);Marshal.FreeHGlobal(entry);Marshal.FreeHGlobal(text);}
     }
 }

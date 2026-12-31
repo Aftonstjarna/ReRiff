@@ -64,13 +64,15 @@ class PickerSearchSmoke {
         Check(wrong[artist]==0xff,"Metadata repair never writes native cache");
         var now=new DateTime(2026,11,18,0,0,0,DateTimeKind.Utc);
         var cachedIndex=new PickerSearchIndex(new[]{songs[0].SearchText,songs[1].SearchText});
-        var retained=new LibrarySearchSnapshot(new[]{"C:/Music","D:/Music"},cache,songs,cachedIndex,false,now);
+        var retained=new LibrarySearchSnapshot(new[]{"C:/Music","D:/Music"},cache,songs,cachedIndex,false,null,now);
         Check(retained.Matches(new[]{"d:/music","C:/Music","C:/Music"}),"Root order, duplicate roots and case do not invalidate snapshot");
         Check(!retained.Matches(new[]{"C:/Music"})&&!retained.Matches(new[]{"C:/Music","E:/Music"}),"Removed or changed roots cannot reuse another library");
         Check(retained.Fresh(cache,now.AddMinutes(9))&&object.ReferenceEquals(retained.Index,cachedIndex),"Warm reopen reuses built search index");
         Check(!retained.Fresh(cache,now.AddMinutes(10))&&!retained.Fresh(cache,now.AddSeconds(-1)),"Expired and backwards-clock snapshots refresh");
         Check(!retained.Fresh(wrong,now)&&!retained.Fresh(null,now),"Changed or unreadable catalogue forces refresh");
-        Check(!new LibrarySearchSnapshot(new[]{"C:/Music"},cache,songs,cachedIndex,true,now).Fresh(cache,now),"Incomplete scan always retries");
+        Check(!new LibrarySearchSnapshot(new[]{"C:/Music"},cache,songs,cachedIndex,true,null,now).Fresh(cache,now),"Incomplete scan always retries");
+        Check(new LibrarySearchSnapshot(new[]{"C:/Music"},cache,songs,cachedIndex,false,new[]{"C:/broken"},now).Fresh(cache,now),"Stable unreadable folders do not force rescan");
+        Check(!new LibrarySearchSnapshot(new[]{"C:/Music"},cache,songs,cachedIndex,true,new[]{"C:/broken"},now).Fresh(cache,now),"Limit reached still forces rescan");
         wrong=new byte[cache.Length+1];Array.Copy(cache,wrong,cache.Length);Rejected(wrong,"Trailing bytes");
         string folder=Path.Combine(Path.GetTempPath(),"reriff-search-"+Guid.NewGuid().ToString("N"));
         try {
@@ -90,7 +92,7 @@ class PickerSearchSmoke {
             Check(Array.Exists(scan.Songs,s=>s.SongId==""&&s.Title=="つき"),"Unimported M4A indexed without decoding or invented ID");
             Check(File.ReadAllBytes(imported).Length==3,"Audio untouched");
             Check(StringComparer.OrdinalIgnoreCase.Compare(scan.Songs[0].Filename,scan.Songs[1].Filename)<0,"Complete scan sorted deterministically");
-            var savedScan=new LibrarySearchSnapshot(new[]{folder},cache,scan.Songs,new PickerSearchIndex(Array.ConvertAll(scan.Songs,song=>song.SearchText)),false,now);
+            var savedScan=new LibrarySearchSnapshot(new[]{folder},cache,scan.Songs,new PickerSearchIndex(Array.ConvertAll(scan.Songs,song=>song.SearchText)),false,null,now);
             string added=Path.Combine(child,"added.flac");File.Delete(imported);File.WriteAllBytes(added,new byte[]{1});
             Check(Array.Exists(savedScan.Songs,song=>song.Filename=="hst:"+imported),"Old snapshot remains usable during refresh");
             var refreshed=LibrarySearchScan.Run(new[]{folder},known,CancellationToken.None,100);

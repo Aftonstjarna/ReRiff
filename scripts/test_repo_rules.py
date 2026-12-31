@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -112,6 +114,16 @@ class RepoRulesTests(unittest.TestCase):
         }
         _write(self.root, "packaging/vanilla-reference.json", json.dumps(valid))
         self.assertEqual(rules.check_vanilla_reference(self.root), [])
+        _write(self.root, "ExperimentalMenu/engine_menu.c", f'const char *h = "{"a" * 64}";\n')
+        _write(
+            self.root,
+            "Patcher/LanguageComponent.cs",
+            f'var ok = new[]{{ "{ "a" * 64 }" }};\n',
+        )
+        self.assertEqual(rules.check_vanilla_reference(self.root), [])
+        _write(self.root, "ExperimentalMenu/engine_menu.c", f'const char *h = "{"b" * 64}";\n')
+        self.assertTrue(any("engine_menu.c" in e for e in rules.check_vanilla_reference(self.root)))
+        _write(self.root, "ExperimentalMenu/engine_menu.c", f'const char *h = "{"a" * 64}";\n')
         valid["source"]["app_id"] = 1
         _write(self.root, "packaging/vanilla-reference.json", json.dumps(valid))
         self.assertTrue(rules.check_vanilla_reference(self.root))
@@ -139,19 +151,67 @@ class RepoRulesTests(unittest.TestCase):
         _write(self.root, "README.md", "[License](LICENSE)\n")
         _write(self.root, "LICENSE", "MIT\n")
         self.assertEqual(rules.check_markdown_links(self.root), [])
-        _write(self.root, "AGENTS.md", "See `" + "/" + "home/alice/work`\n")
+        _write(self.root, "RELEASE-NOTES.md", "See `" + "/" + "home/alice/work`\n")
         self.assertTrue(rules.check_no_personal_paths(self.root))
         _write(self.root, "README.md", "[Missing](NOPE.md)\n")
         self.assertTrue(rules.check_markdown_links(self.root))
+        _write(
+            self.root,
+            "README.md",
+            "Inline `[Ignored](NOPE.md)` and `#anchor` [ok](#section).\n"
+            "```md\n[AlsoIgnored](NOPE2.md)\n```\n",
+        )
+        self.assertEqual(rules.check_markdown_links(self.root), [])
+
+    def test_no_forbidden_assets(self) -> None:
+        env = dict(os.environ)
+        for key in (
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_COMMON_DIR",
+        ):
+            env.pop(key, None)
+        subprocess.run(["git", "init", str(self.root)], check=True, capture_output=True, env=env)
+        _write(self.root, "README.md", "# Clean\n")
+        _write(self.root, "bad.exe", "MZ")
+        _write(self.root, "track.ogg", "OggS")
+        _write(self.root, "dist/out.txt", "artifact")
+        subprocess.run(["git", "-C", str(self.root), "add", "-f", "README.md"], check=True, capture_output=True, env=env)
+        self.assertEqual(rules.check_no_forbidden_assets(self.root), [])
+        subprocess.run(
+            ["git", "-C", str(self.root), "add", "-f", "bad.exe", "track.ogg", "dist/out.txt"],
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        errs = rules.check_no_forbidden_assets(self.root)
+        self.assertTrue(any("bad.exe" in e for e in errs))
+        self.assertTrue(any("track.ogg" in e for e in errs))
+        self.assertTrue(any("dist/out.txt" in e for e in errs))
+
+    def test_python_syntax_and_readme_disclosure(self) -> None:
+        _write(self.root, "scripts/good.py", "def ok():\n    return 1\n")
+        self.assertEqual(rules.check_python_syntax(self.root), [])
+        _write(self.root, "scripts/bad.py", "def broken(:\n")
+        self.assertTrue(any("bad.py" in e for e in rules.check_python_syntax(self.root)))
+
+        _write(self.root, "README.md", "# ReRiff\n\nNo note here.\n")
+        self.assertTrue(rules.check_readme_disclosure(self.root))
+        _write(self.root, "README.md", "# ReRiff\n\n> **AI Disclosure:** Built with AI coding assistance.\n")
+        self.assertEqual(rules.check_readme_disclosure(self.root), [])
 
     def test_no_stray_markdown(self) -> None:
-        _write(self.root, "AGENTS.md", "# Guide\n")
         _write(self.root, "README.md", "# ReRiff\n")
         self.assertEqual(rules.check_no_stray_markdown(self.root), [])
         _write(self.root, "STATUS-handoff.md", "# Handoff\n")
+        _write(self.root, "AGENTS.md", "# Guide\n")
         errs = rules.check_no_stray_markdown(self.root)
-        self.assertEqual(len(errs), 1)
-        self.assertIn("STATUS-handoff.md", errs[0])
+        self.assertEqual(len(errs), 2)
+        self.assertTrue(any("STATUS-handoff.md" in e for e in errs))
+        self.assertTrue(any("AGENTS.md" in e for e in errs))
 
 
 if __name__ == "__main__":

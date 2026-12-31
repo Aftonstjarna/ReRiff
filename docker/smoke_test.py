@@ -2,6 +2,7 @@
 """Exercise the real image on an isolated port/volume; leave the live server alone."""
 import argparse
 import base64
+import http.client
 import json
 from pathlib import Path
 import subprocess
@@ -100,8 +101,11 @@ def main():
             assert response.headers['Content-Disposition']=='attachment; filename="container.ghost"'
             assert response.headers['X-Content-Type-Options']=='nosniff'
             assert response.headers['Content-Security-Policy']=='sandbox'
-        batch=json.loads(request('/batch','POST',{'requests':[{'method':'GET','path':'/classes/../song-catalog'}]})[1])
-        assert 'error' in batch[0]
+        try:
+            request('/batch','POST',{'requests':[{'method':'GET','path':'/classes/../song-catalog'}]})
+            raise AssertionError('batch path traversal was accepted')
+        except urllib.error.HTTPError as error:
+            assert error.code==400
         try:
             request('/files/..%2F..%2Fserver-id','POST',b'x','application/octet-stream')
             raise AssertionError('path traversal was accepted')
@@ -118,7 +122,25 @@ def main():
                 scores=json.loads(request('/classes/Score?'+where)[1])['results']
                 assert [row['Score'] for row in scores]==[54321,12345]
         shared_scores()
-        request('/login?username=container-test&password=TRACE_SECRET')
+        login=json.loads(request('/login?username=container-test&password=TRACE_SECRET')[1])
+        token=login['sessionToken']
+        users=request('/classes/_User')[1].decode()
+        assert all(field not in users for field in ('password', 'sessionToken', 'passwordHash', 'passwordSalt'))
+        assert request('/logout','POST',{},headers={'X-Parse-Session-Token':token})[0]==200
+        try:
+            request('/users/me',headers={'X-Parse-Session-Token':token})
+            raise AssertionError('logout did not revoke token')
+        except urllib.error.HTTPError as error:
+            assert error.code==404
+        conn=http.client.HTTPConnection('127.0.0.1',int(port),timeout=5)
+        try:
+            conn.putrequest('POST','/files/oversized')
+            conn.putheader('Content-Type','application/octet-stream')
+            conn.putheader('Content-Length',str(16*1024*1024+1))
+            conn.endheaders()
+            assert conn.getresponse().status==413
+        finally:
+            conn.close()
         engine('exec',name,'python','/app/docker/healthcheck.py')
         engine('restart',name)
         # Engines may reassign an ephemeral host port on restart.

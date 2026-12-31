@@ -49,9 +49,8 @@ def install(server):
                 if 'error' in result:
                     return jsonify(result), 409
                 path = registry_path()
-                temporary = path.with_suffix('.tmp')
-                temporary.write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
-                os.replace(temporary, path)
+                server['_identity_module'].atomic_write(
+                    path, json.dumps(result, ensure_ascii=False).encode('utf-8'))
             return jsonify({'registered': len(body['songs']), 'aliases': result['aliases']})
         except (ValueError, KeyError, TypeError) as error:
             return jsonify({'error': str(error)}), 400
